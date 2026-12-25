@@ -1,0 +1,28 @@
+services:
+  iroh-relay:
+    image: n0computer/iroh-relay:v1.7.0
+    # Without --config-path the relay ignores the file and runs open to everyone.
+    command: ["--config-path", "/etc/iroh-relay/config.toml"]
+    environment:
+      IROH_RELAY_ACCESS_TOKEN: ${IROH_RELAY_ACCESS_TOKEN:?Set the token in the .env file}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "7842:7842/udp"
+    volumes:
+      - ./config.toml:/etc/iroh-relay/config.toml:ro
+      - certs:/var/lib/iroh-relay/certs
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 512m
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  certs:

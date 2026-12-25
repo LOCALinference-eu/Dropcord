@@ -1,0 +1,19 @@
+# Keep everything above [tls] where it is. Below the first [section]
+# the relay ignores these lines without a warning and stays open to everyone.
+http_bind_addr = "[::]:80"
+enable_quic_addr_discovery = true
+metrics_bind_addr = "127.0.0.1:9090"
+# Empty on purpose. The token comes from the .env file.
+access.shared_token = []
+
+[tls]
+https_bind_addr = "[::]:443"
+hostname = "relay.example.org"       # change this
+cert_mode = "LetsEncrypt"
+cert_dir = "/var/lib/iroh-relay/certs"
+contact = "admin@example.org"        # change this
+
+# Speed limit for data coming in on one connection.
+[limits.client.rx]
+bytes_per_second = 1_000_000
+max_burst_bytes = 2_000_000
