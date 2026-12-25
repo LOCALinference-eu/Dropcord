@@ -1,0 +1,31 @@
+# iroh-relay 1.7.0, vlastní relay pro Dropcord
+#
+# POZOR na pořadí: všechno před [tls] musí zůstat nad první [sekcí].
+# Klíč zapsaný níže připadne do té sekce a relay ho BEZ VAROVÁNÍ ignoruje.
+# U `access` to znamená relay otevřený všem. Po každé změně spusťte
+# tests/relay/check-access.mjs.
+
+http_bind_addr = "[::]:80"
+
+# Zjišťování veřejné adresy (UDP 7842), pomáhá přímému spojení.
+# Ve výchozím stavu je vypnuté a vyžaduje TLS.
+enable_quic_addr_discovery = true
+
+# Bez tohoto řádku metriky naslouchají na portu 9090 na stejné adrese jako HTTP.
+metrics_bind_addr = "127.0.0.1:9090"
+
+# Seznam je schválně prázdný: token dodá proměnná IROH_RELAY_ACCESS_TOKEN.
+# Když chybí, relay se odmítne spustit, místo aby běžel otevřený.
+access.shared_token = []
+
+[tls]
+https_bind_addr = "[::]:443"
+hostname = "relay.example.org"       # změňte
+cert_mode = "LetsEncrypt"
+cert_dir = "/var/lib/iroh-relay/certs"
+contact = "admin@example.org"        # změňte
+
+# Limit příjmu na jedno spojení (výchozí stav je bez limitu).
+[limits.client.rx]
+bytes_per_second = 1_000_000
+max_burst_bytes = 2_000_000

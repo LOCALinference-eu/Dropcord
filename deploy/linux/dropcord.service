@@ -1,0 +1,19 @@
+# Dropcord jako služba uživatele, který spustil `dropcord setup`. Práva správce nejsou potřeba:
+#
+#   mkdir -p ~/.local/bin ~/.config/systemd/user
+#   cp dropcord ~/.local/bin/ && cp dropcord.service ~/.config/systemd/user/
+#   systemctl --user daemon-reload && systemctl --user enable --now dropcord
+#   loginctl enable-linger        # běží i bez přihlášení
+[Unit]
+Description=Dropcord: share the local AI model
+After=network-online.target
+
+[Service]
+ExecStart=%h/.local/bin/dropcord serve
+Restart=always
+RestartSec=5
+NoNewPrivileges=yes
+UMask=0077
+
+[Install]
+WantedBy=default.target

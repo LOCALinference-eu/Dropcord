@@ -1,0 +1,7 @@
+[Unit]
+Description=Monthly data cap of the relay
+After=nftables.service vnstat.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/relay-month.sh

@@ -1,0 +1,12 @@
+[
+  {
+    "id": "test",
+    "name": "Test",
+    "url": "https://dc00.localinference.eu",
+    "provider": "localinference.eu",
+    "country": "Germany",
+    "promo_code": null,
+    "buy_url": null,
+    "status": "dc00.localinference.eu:8080"
+  }
+]

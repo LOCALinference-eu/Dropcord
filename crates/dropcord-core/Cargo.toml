@@ -1,0 +1,37 @@
+[package]
+name = "dropcord-core"
+description = "Jádro Dropcordu: tunel a gateway k lokální inferenci přes iroh"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+# Místní čas pro rozvrh sdílení. V závislostech iroh už je.
+chrono = { version = "0.4", default-features = false, features = ["clock", "serde"] }
+data-encoding = "2"
+getrandom = "0.4"
+http-body-util = "0.1"
+hyper = { version = "1", features = ["client", "http1", "server"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+iroh.workspace = true
+# Už ho používá iroh, takže nepřidává žádnou další knihovnu.
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider"] }
+rustls-pki-types.workspace = true
+serde = { version = "1", features = ["derive"] }
+# Pořadí klíčů se zachovává, protože ovlivňuje prompt sestavený z definic nástrojů.
+serde_json = { version = "1", features = ["preserve_order"] }
+sha2 = "0.11"
+thiserror = "2"
+tokio.workspace = true
+tokio-stream = "0.1"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_System_Power"] }
+
+[dev-dependencies]
+iroh-relay = { version = "=1.7.0", features = ["server", "test-utils"] }
+tempfile = "3"
+# Zrychlený čas ve zkouškách časových limitů.
+tokio = { workspace = true, features = ["test-util"] }

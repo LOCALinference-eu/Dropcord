@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=Dropcord
+Comment=Share your local AI model, or use a shared one
+Exec=dropcord-desktop
+Icon=dropcord-desktop
+Terminal=false
+Categories=Network;
+StartupWMClass=dropcord-desktop
+Actions=quit;
+
+[Desktop Action quit]
+Name=Quit and disconnect
+Exec=dropcord-desktop --quit

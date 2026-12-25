@@ -1,3 +1,6 @@
 .env
 *.key
 *.pem
+target/
+dist/
+crates/dropcord-desktop/gen/

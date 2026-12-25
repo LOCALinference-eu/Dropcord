@@ -1,0 +1,21 @@
+[package]
+name = "dropcord-cli"
+description = "Dropcord pro příkazovou řádku"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "dropcord"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+clap = { version = "4", features = ["derive", "env"] }
+dirs = "6"
+serde = "1"
+serde_json = { version = "1", features = ["preserve_order"] }
+dropcord-core = { path = "../dropcord-core" }
+tokio = { workspace = true, features = ["process", "signal"] }

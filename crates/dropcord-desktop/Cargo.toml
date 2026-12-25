@@ -1,0 +1,33 @@
+[package]
+name = "dropcord-desktop"
+description = "Dropcord v liště systému s oknem pro sdílení a připojení"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+dirs = "6"
+dropcord-core = { path = "../dropcord-core" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# `custom-protocol` vloží okno do programu, takže není potřeba žádný další nástroj.
+tauri = { version = "2.12", features = ["custom-protocol", "image-png", "tray-icon"] }
+tauri-plugin-autostart = "2.7"
+# Používá se jen funkce, která otevře adresu v prohlížeči. Okno k ní přístup nemá.
+tauri-plugin-opener = "2"
+tauri-plugin-single-instance = "2.5"
+tokio.workspace = true
+
+# Oznámení systému, na které jde klepnout. Doplněk Tauri na klepnutí reagovat neumí.
+[target.'cfg(windows)'.dependencies]
+tauri-winrt-notification = "0.9"
+windows-registry = "0.6"
+
+[target.'cfg(not(windows))'.dependencies]
+# Novější už používá zbus 6, zatímco Tauri zbus 5. V programu by byly oba.
+notify-rust = ">=4.18, <4.19"
+
+[build-dependencies]
+tauri-build = "2.7"

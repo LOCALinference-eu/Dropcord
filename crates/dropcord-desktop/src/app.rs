@@ -1,0 +1,681 @@
+//! Jádro běžící uvnitř aplikace: hostitel, připojení k poskytovatelům a jejich společný stav.
+//!
+//! Zdrojem pravdy jsou uložená nastavení, stejná jako u příkazové řádky. Okno jen čte
+//! [`Snapshot`] a volá příkazy, takže může kdykoli zmizet.
+
+use std::{
+    collections::BTreeMap, net::SocketAddr, path::PathBuf, sync::Mutex as StdMutex, time::Duration,
+};
+
+use dropcord_core::{
+    Agent, AgentSettings, Allowance, Backup, Client, ClientStatus, ClientStore, Device, EndpointId,
+    Error, History, HostLink, HostSettings, HostStatus, HostStore, Live, Moving, NetworkOptions,
+    Notices, Offer, OfferedRelay, Paused, PendingInvite, Policy, Relay, RelayState, Result, Route,
+    SavedBackup, SavedHost, Schedule, ServedModel, Slowdown, StoredHost, Update, Updates, Usage,
+    offered_relays, on_battery,
+};
+use serde::Serialize;
+use tokio::sync::{Mutex, Notify, watch};
+
+/// Jak často se zkouší spustit to, co spustit nešlo, například kvůli obsazenému portu.
+const RETRY: Duration = Duration::from_secs(5);
+
+pub struct App {
+    pub host: HostStore,
+    pub clients: ClientStore,
+    pub notices: Notices,
+    updates: Updates,
+    update: StdMutex<Option<Update>>,
+    running: Mutex<Running>,
+    /// Probudí toho, kdo zveřejňuje stav.
+    pub changed: Notify,
+}
+
+#[derive(Default)]
+struct Running {
+    host: Option<StoredHost>,
+    host_error: Option<String>,
+    clients: BTreeMap<String, Client>,
+    client_errors: BTreeMap<String, String>,
+    backup: Option<Backup>,
+    backup_error: Option<String>,
+}
+
+impl App {
+    pub fn new(dir: PathBuf) -> Self {
+        Self {
+            host: HostStore::new(&dir),
+            clients: ClientStore::new(&dir),
+            notices: Notices::new(&dir),
+            updates: Updates::new(&dir),
+            update: StdMutex::default(),
+            running: Mutex::default(),
+            changed: Notify::new(),
+        }
+    }
+
+    /// Hlídá, jestli nevyšla nová verze. Samo neskončí.
+    pub async fn follow_updates(&self) {
+        self.updates.follow(|update| self.set_update(update)).await;
+    }
+
+    pub async fn check_updates(&self, enabled: bool) -> Result<()> {
+        self.updates.set_enabled(enabled)?;
+        self.set_update(self.updates.check().await);
+        Ok(())
+    }
+
+    fn set_update(&self, update: Option<Update>) {
+        *self.update.lock().expect("zámek nikdo neopustí v chybě") = update;
+        self.changed.notify_one();
+    }
+
+    /// Známá novější verze. Po vypnutí kontroly se už nepřipomíná.
+    pub fn update(&self) -> Option<Update> {
+        let update = self.update.lock().expect("zámek nikdo neopustí v chybě").clone();
+        update.filter(|_| self.updates.enabled())
+    }
+
+    /// Drží v běhu vše, co je uložené. Samo neskončí.
+    pub async fn keep_running(&'static self) {
+        loop {
+            self.start_missing().await;
+            tokio::time::sleep(RETRY).await;
+        }
+    }
+
+    pub async fn start_missing(&'static self) {
+        let mut running = self.running.lock().await;
+        let mut changed = false;
+        if running.host.is_none() && matches!(self.host.load(), Ok(Some(_)) | Err(_)) {
+            let error = match self.host.start(NetworkOptions::default()).await {
+                Ok(host) => {
+                    self.watch(host.status());
+                    running.host = Some(host);
+                    changed = true;
+                    None
+                }
+                Err(Error::AlreadyRunning) => {
+                    Some("sharing is already running in another program".to_owned())
+                }
+                Err(err) => Some(err.to_string()),
+            };
+            changed |= running.host_error != error;
+            running.host_error = error;
+        }
+        for (name, saved) in self.clients.hosts().unwrap_or_default() {
+            if running.clients.contains_key(&name) {
+                continue;
+            }
+            let error =
+                match self.start_client(&saved).await {
+                    Ok(client) => {
+                        self.watch(client.status());
+                        keep_agents_current(client.local_addr(), client.status(), |status| {
+                            match &status.offer {
+                                Offer::Model(model) => Some(model.context),
+                                _ => None,
+                            }
+                        });
+                        running.clients.insert(name.clone(), client);
+                        None
+                    }
+                    Err(err) => Some(err.to_string()),
+                };
+            changed |= running.clients.contains_key(&name)
+                || running.client_errors.get(&name) != error.as_ref();
+            match error {
+                Some(error) => running.client_errors.insert(name, error),
+                None => running.client_errors.remove(&name),
+            };
+        }
+        changed |= self.update_backup(&mut running).await;
+        if changed {
+            self.changed.notify_one();
+        }
+    }
+
+    /// Uvede společnou adresu do souladu s nastavením. Vrátí, zda se změnilo, co okno ukazuje.
+    async fn update_backup(&'static self, running: &mut Running) -> bool {
+        let saved = self.clients.backup().unwrap_or_default();
+        let listen = saved.as_ref().map(|saved| saved.listen);
+        let mut changed = false;
+        if running.backup.as_ref().map(Backup::local_addr) != listen {
+            running.backup = None;
+            let started = match listen {
+                Some(listen) => Backup::start(listen).await.map(Some),
+                None => Ok(None),
+            };
+            let error = started.as_ref().err().map(ToString::to_string);
+            running.backup = started.unwrap_or_default();
+            changed = running.backup.is_some() || running.backup_error != error;
+            running.backup_error = error;
+            if let Some(backup) = &running.backup {
+                self.watch(backup.status());
+                keep_agents_current(backup.local_addr(), backup.status(), |status| {
+                    status.model.as_ref().map(|model| model.context)
+                });
+            }
+        }
+        if let (Some(backup), Some(saved)) = (&running.backup, saved) {
+            let source = |name: &String| Some(running.clients.get(name)?.source(name));
+            backup.set_sources(saved.order.iter().filter_map(source).collect());
+        }
+        changed
+    }
+
+    /// Určí, kdo koho zastoupí. Prázdné pořadí zálohu vypne.
+    pub async fn set_backup(&'static self, order: Vec<String>) -> Result<()> {
+        // Přepojení agenti dostanou známou délku hned, společnou pak doplní běžící záloha.
+        let first = match order.first() {
+            Some(name) => Some(name.clone()),
+            None => self.clients.backup()?.and_then(|backup| backup.order.into_iter().next()),
+        };
+        let context = match first {
+            Some(name) => self.context(&name).await,
+            None => None,
+        };
+        self.clients.change_backup(order, context)?;
+        self.start_missing().await;
+        self.changed.notify_one();
+        Ok(())
+    }
+
+    async fn start_client(&self, saved: &SavedHost) -> Result<Client> {
+        Client::start(self.clients.config(saved, &NetworkOptions::default())?).await
+    }
+
+    /// Uplatní změny, které běžící hostitel sám nepřevezme.
+    pub async fn restart_host(&'static self) {
+        let host = self.running.lock().await.host.take();
+        if let Some(host) = host {
+            let _ = host.shutdown().await;
+        }
+        self.start_missing().await;
+        self.changed.notify_one();
+    }
+
+    pub async fn forget_client(&'static self, name: &str) -> Result<()> {
+        let address = self.clients.hosts()?.get(name).map(|saved| saved.listen);
+        self.clients.forget(name)?;
+        let client = self.running.lock().await.clients.remove(name);
+        if let Some(client) = client {
+            client.shutdown().await;
+        }
+        // Napojení na adresu, za kterou už nic není, by u agentů jen překáželo.
+        for app in Agent::ALL.into_iter().filter_map(AgentSettings::find) {
+            if address.is_some() && app.configured().ok().flatten() == address {
+                app.unconfigure()?;
+            }
+        }
+        self.start_missing().await;
+        self.changed.notify_one();
+        Ok(())
+    }
+
+    pub async fn shutdown(&self) {
+        let running = std::mem::take(&mut *self.running.lock().await);
+        if let Some(host) = running.host {
+            let _ = host.shutdown().await;
+        }
+        drop(running.backup);
+        for client in running.clients.into_values() {
+            client.shutdown().await;
+        }
+    }
+
+    /// Každá změna stavu probudí zveřejnění. Skončí s tím, co sleduje.
+    fn watch<T: Send + Sync + 'static>(&'static self, mut status: watch::Receiver<T>) {
+        tokio::spawn(async move {
+            while status.changed().await.is_ok() {
+                self.changed.notify_one();
+            }
+        });
+    }
+
+    /// Adresa zálohy a délka kontextu na ní.
+    pub async fn backup_address(&self) -> Option<(SocketAddr, Option<u64>)> {
+        let running = self.running.lock().await;
+        let backup = running.backup.as_ref()?;
+        let context = backup.status().borrow().context;
+        Some((backup.local_addr(), context))
+    }
+
+    /// Délka kontextu modelu od poskytovatele, pokud je připojený a uvádí ji.
+    pub async fn context(&self, name: &str) -> Option<u64> {
+        let running = self.running.lock().await;
+        let status = running.clients.get(name)?.status();
+        match &status.borrow().offer {
+            Offer::Model(model) => model.context,
+            _ => None,
+        }
+    }
+
+    pub fn usage(&self, days: u64) -> Result<UsageView> {
+        let devices = self.host.load()?.map(|settings| settings.devices).unwrap_or_default();
+        let devices = devices.into_iter().map(|(id, device)| (id, device.name)).collect();
+        let hosts = self.clients.hosts()?.into_iter().map(|(name, saved)| (saved.host, name));
+        Ok(UsageView {
+            shared: UsageView::rows(&self.host.history()?, days, &devices),
+            used: UsageView::rows(&self.clients.history()?, days, &hosts.collect()),
+        })
+    }
+
+    pub async fn snapshot(&self) -> Snapshot {
+        let running = self.running.lock().await;
+        let status = running.host.as_ref().map(|host| host.status().borrow().clone());
+        let mut slowdowns = Vec::new();
+        let (host, host_error) = match self.host.load() {
+            Ok(settings) => (
+                settings.map(|settings| {
+                    if let Some(status) = &status {
+                        slowdowns.extend(Slowdown::of_host(&settings, &Live::from(status)));
+                    }
+                    let usage = self.host.usage().unwrap_or_default();
+                    HostView::new(settings, status, &usage, running.host_error.clone())
+                }),
+                None,
+            ),
+            Err(err) => (None, Some(err.to_string())),
+        };
+        let (saved, clients_error) = match self.clients.hosts() {
+            Ok(saved) => (saved, None),
+            Err(err) => (BTreeMap::new(), Some(err.to_string())),
+        };
+        let clients = saved.into_iter().map(|(name, saved)| {
+            let status = running.clients.get(&name).map(|client| client.status().borrow().clone());
+            let error = running.client_errors.get(&name).cloned();
+            if let Some(ClientStatus { slowed, allowance, .. }) = &status {
+                let relay = &saved.relay;
+                slowdowns.extend(Slowdown::of_client(&name, relay, *slowed, allowance.as_ref()));
+            }
+            ClientView::new(name, &saved, status, error)
+        });
+        let clients = clients.collect();
+        let backup = self.clients.backup().unwrap_or_default();
+        let backup = backup.map(|saved| BackupView::new(saved, &running));
+        let mut slowed: Vec<SlowdownView> = Vec::new();
+        for slowdown in slowdowns {
+            // Sdílející počítač může být přes týž relay zároveň klientem.
+            if slowed.iter().all(|known| known.slowdown != slowdown) {
+                slowed.push(SlowdownView { text: slowdown.to_string(), slowdown });
+            }
+        }
+        Snapshot {
+            slowed,
+            notices: self.notices.enabled(),
+            backup,
+            version: env!("CARGO_PKG_VERSION"),
+            check_updates: self.updates.enabled(),
+            update: self.update(),
+            host,
+            host_error,
+            clients,
+            clients_error,
+            agents: Agent::ALL.into_iter().map(AgentView::read).collect(),
+            offered_relays: offered_relays(),
+        }
+    }
+}
+
+/// Spotřeba podle modelu a protějšku, od největší.
+#[derive(Serialize)]
+pub struct UsageView {
+    /// Co čerpala zařízení od tohoto počítače.
+    shared: Vec<SpendingView>,
+    /// Co tento počítač čerpal od jiných.
+    used: Vec<SpendingView>,
+}
+
+#[derive(Serialize)]
+struct SpendingView {
+    model: String,
+    /// `None` u odebraného zařízení nebo zapomenutého poskytovatele, jméno se s ním smazalo.
+    who: Option<String>,
+    #[serde(flatten)]
+    usage: Usage,
+}
+
+impl UsageView {
+    fn rows(
+        history: &History,
+        days: u64,
+        names: &BTreeMap<EndpointId, String>,
+    ) -> Vec<SpendingView> {
+        let rows = history.last(days).into_iter();
+        rows.map(|row| SpendingView {
+            model: row.model,
+            who: names.get(&row.who).cloned(),
+            usage: row.usage,
+        })
+        .collect()
+    }
+}
+
+/// Vše, co okno ukazuje.
+#[derive(Clone, Serialize)]
+pub struct Snapshot {
+    version: &'static str,
+    check_updates: bool,
+    update: Option<Update>,
+    /// Zda se smí ukazovat oznámení systému.
+    notices: bool,
+    /// Co a koho relaye právě zpomalují.
+    pub slowed: Vec<SlowdownView>,
+    /// `None`, když uživatel nesdílí.
+    pub host: Option<HostView>,
+    host_error: Option<String>,
+    pub clients: Vec<ClientView>,
+    clients_error: Option<String>,
+    backup: Option<BackupView>,
+    agents: Vec<AgentView>,
+    offered_relays: &'static [OfferedRelay],
+}
+
+#[derive(Clone, Serialize)]
+pub struct SlowdownView {
+    pub text: String,
+    #[serde(flatten)]
+    pub slowdown: Slowdown,
+}
+
+#[derive(Clone, Serialize)]
+struct MovingView {
+    text: String,
+    #[serde(flatten)]
+    moving: Moving,
+}
+
+#[derive(Clone, Serialize)]
+pub struct HostView {
+    name: String,
+    relay: String,
+    relay_address: String,
+    relay_name: Option<String>,
+    has_token: bool,
+    /// Kdo ještě chodí přes předchozí relay.
+    moving: Vec<MovingView>,
+    relay_only: bool,
+    engine: SocketAddr,
+    has_engine_key: bool,
+    parallel: usize,
+    model: Option<String>,
+    share_on_battery: bool,
+    schedule: Schedule,
+    pub running: bool,
+    pub error: Option<String>,
+    relay_state: LinkView,
+    pub paused: Option<Paused>,
+    pub devices: Vec<DeviceView>,
+    invites: Vec<InviteView>,
+}
+
+#[derive(Clone, Serialize)]
+pub struct DeviceView {
+    name: String,
+    policy: Policy,
+    /// `direct`, `relay`, nebo nic, když není připojené.
+    pub route: Option<&'static str>,
+    ping: Option<u32>,
+    active: u32,
+    usage: Usage,
+}
+
+#[derive(Clone, Serialize)]
+struct InviteView {
+    name: String,
+    expires: u64,
+    /// Nikdo ji včas nepoužil.
+    expired: bool,
+    policy: Policy,
+}
+
+impl InviteView {
+    fn new(invite: &PendingInvite, expired: bool) -> Self {
+        let Device { name, policy } = invite.device.clone();
+        Self { name, expires: invite.expires, expired, policy }
+    }
+}
+
+/// Stav spojení s relayem. Text je důvod od knihovny.
+#[derive(Clone, Default, Serialize)]
+struct LinkView {
+    state: &'static str,
+    reason: Option<String>,
+}
+
+impl HostView {
+    fn new(
+        settings: HostSettings,
+        status: Option<HostStatus>,
+        saved_usage: &BTreeMap<EndpointId, Usage>,
+        error: Option<String>,
+    ) -> Self {
+        let paused = settings.paused(on_battery());
+        let running = status.is_some();
+        let status = status.unwrap_or_default();
+        let devices = settings.devices.iter().map(|(id, device)| {
+            let live = status.devices.get(id);
+            DeviceView {
+                name: device.name.clone(),
+                policy: device.policy.clone(),
+                route: live.and_then(|live| live.route).map(route),
+                ping: live.and_then(|live| live.ping),
+                active: live.map_or(0, |live| live.active),
+                usage: live.map(|l| l.usage).or(saved_usage.get(id).copied()).unwrap_or_default(),
+            }
+        });
+        let waiting = settings.waiting_invites().map(|invite| InviteView::new(invite, false));
+        let moving = settings.moving().into_iter();
+        let moving = moving.map(|moving| MovingView { text: moving.to_string(), moving });
+        let expired = settings.expired_invites().map(|invite| InviteView::new(invite, true));
+        Self {
+            devices: devices.collect(),
+            moving: moving.collect(),
+            invites: waiting.chain(expired).collect(),
+            relay: settings.relay.to_string(),
+            relay_address: address(&settings.relay),
+            relay_name: settings.relay.own_name().map(ToOwned::to_owned),
+            has_token: settings.relay.token().is_some(),
+            relay_only: settings.relay_only,
+            engine: settings.engine,
+            has_engine_key: settings.engine_key.is_some(),
+            parallel: settings.parallel,
+            model: settings.model,
+            share_on_battery: settings.share_on_battery,
+            schedule: settings.schedule,
+            name: settings.name,
+            running,
+            error: error.or(status.problem),
+            relay_state: LinkView::relay(&status.relay),
+            paused,
+        }
+    }
+}
+
+/// U serveru z nabídky jeho označení, jinak adresa. Obojí přijme [`Relay::new`].
+fn address(relay: &Relay) -> String {
+    let url = || relay.url().to_string().trim_end_matches('/').to_owned();
+    relay.offered().map_or_else(url, |offered| offered.id.clone())
+}
+
+fn route(route: Route) -> &'static str {
+    match route {
+        Route::Direct => "direct",
+        Route::Relay => "relay",
+    }
+}
+
+impl LinkView {
+    fn relay(relay: &RelayState) -> Self {
+        let (state, reason) = match relay {
+            RelayState::Connecting => ("connecting", None),
+            RelayState::Connected => ("connected", None),
+            RelayState::Unreachable(reason) => ("unreachable", Some(reason.clone())),
+            RelayState::Denied => ("denied", None),
+        };
+        Self { state, reason }
+    }
+}
+
+#[derive(Clone, Serialize)]
+pub struct ClientView {
+    pub name: String,
+    address: String,
+    relay: String,
+    error: Option<String>,
+    relay_state: LinkView,
+    /// `connecting`, `direct`, `relay`, `denied` nebo `unreachable`.
+    pub link: &'static str,
+    ping: Option<u32>,
+    /// Vlastní limity a dnešní spotřeba podle poskytovatele.
+    allowance: Option<Allowance>,
+    /// Označení serveru z nabídky, přes který je spojení domluvené.
+    relay_id: Option<String>,
+    /// `unknown`, `nothing`, `refused` nebo `model`.
+    offer: &'static str,
+    refused: Option<String>,
+    model: Option<ModelView>,
+    /// Označení agentů, kteří jsou na poskytovatele napojení.
+    agents: Vec<&'static str>,
+}
+
+#[derive(Clone, Serialize)]
+struct ModelView {
+    id: String,
+    name: String,
+    context: Option<u64>,
+    default_effort: Option<String>,
+}
+
+impl From<ServedModel> for ModelView {
+    fn from(model: ServedModel) -> Self {
+        Self {
+            id: model.id,
+            name: model.name,
+            context: model.context,
+            default_effort: model.default_effort,
+        }
+    }
+}
+
+/// Označení agentů napojených na tuto adresu.
+fn agents_at(address: SocketAddr) -> Vec<&'static str> {
+    let uses = |agent: &Agent| {
+        let configured = AgentSettings::find(*agent).and_then(|app| app.configured().ok()?);
+        configured == Some(address)
+    };
+    Agent::ALL.into_iter().filter(uses).map(Agent::id).collect()
+}
+
+/// Společná adresa poskytovatelů, kteří se navzájem zastoupí.
+#[derive(Clone, Serialize)]
+struct BackupView {
+    address: String,
+    order: Vec<String>,
+    error: Option<String>,
+    /// Komu by šel další požadavek.
+    now: Option<String>,
+    /// Názvy přeskočených a důvody.
+    skipped: Vec<(String, String)>,
+    model: Option<ModelView>,
+    agents: Vec<&'static str>,
+}
+
+impl BackupView {
+    fn new(saved: SavedBackup, running: &Running) -> Self {
+        let status = running.backup.as_ref().map(|backup| backup.status().borrow().clone());
+        let status = status.unwrap_or_default();
+        Self {
+            address: format!("http://{}/v1", saved.listen),
+            order: saved.order,
+            error: running.backup_error.clone(),
+            now: status.now,
+            skipped: status.skipped,
+            model: status.model.map(ModelView::from),
+            agents: agents_at(saved.listen),
+        }
+    }
+}
+
+impl ClientView {
+    fn new(
+        name: String,
+        saved: &SavedHost,
+        status: Option<ClientStatus>,
+        error: Option<String>,
+    ) -> Self {
+        let status = status.unwrap_or_default();
+        let (offer, refused, model) = match status.offer {
+            Offer::Unknown => ("unknown", None, None),
+            Offer::Nothing => ("nothing", None, None),
+            Offer::Refused(reason) => ("refused", Some(reason), None),
+            Offer::Model(model) => ("model", None, Some(ModelView::from(model))),
+        };
+        Self {
+            name,
+            address: format!("http://{}/v1", saved.listen),
+            relay: saved.relay.to_string(),
+            relay_id: saved.relay.offered().map(|relay| relay.id.clone()),
+            ping: status.ping,
+            allowance: status.allowance,
+            error,
+            relay_state: LinkView::relay(&status.relay),
+            link: match status.host {
+                HostLink::Connecting => "connecting",
+                HostLink::Connected(kind) => route(kind),
+                HostLink::Denied => "denied",
+                HostLink::Unreachable => "unreachable",
+            },
+            offer,
+            refused,
+            model,
+            agents: agents_at(saved.listen),
+        }
+    }
+}
+
+#[derive(Clone, Serialize)]
+struct AgentView {
+    id: &'static str,
+    name: &'static str,
+    installed: bool,
+    /// Příkaz, kterým se agent spustí se sdíleným modelem.
+    command: Option<String>,
+    error: Option<String>,
+}
+
+impl AgentView {
+    fn read(agent: Agent) -> Self {
+        let app = AgentSettings::find(agent);
+        let error = app.as_ref().and_then(|app| app.configured().err());
+        Self {
+            id: agent.id(),
+            name: agent.name(),
+            installed: app.is_some(),
+            command: app.map(|app| app.command()),
+            error: error.map(|err| err.to_string()),
+        }
+    }
+}
+
+/// Po výměně modelu upraví agentům napojeným na `addr` délku kontextu. `context` ji přečte ze
+/// stavu, `None` znamená, že model teď není.
+fn keep_agents_current<T: Send + Sync + 'static>(
+    addr: SocketAddr,
+    mut status: watch::Receiver<T>,
+    context: fn(&T) -> Option<Option<u64>>,
+) {
+    tokio::spawn(async move {
+        loop {
+            let known = context(&status.borrow_and_update());
+            if let Some(context) = known {
+                // Nejde-li soubor zapsat, zůstane v něm poslední známá délka.
+                let _ = AgentSettings::keep_current(addr, context);
+            }
+            if status.changed().await.is_err() {
+                return;
+            }
+        }
+    });
+}

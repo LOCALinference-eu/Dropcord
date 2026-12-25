@@ -1,0 +1,28 @@
+[workspace]
+members = ["crates/*"]
+# Desktop potřebuje na Linuxu systémové knihovny, proto se překládá jen na vyžádání.
+default-members = ["crates/dropcord-core", "crates/dropcord-cli"]
+resolver = "3"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.91"
+license = "MIT"
+publish = false
+
+[workspace.dependencies]
+# Bez výchozí funkce `portmapper`: nechceme sahat na nastavení routeru přes UPnP.
+iroh = { version = "=1.7.0", default-features = false, features = ["tls-ring-ml-kem"] }
+rustls-pki-types = { version = "1", features = ["std"] }
+tokio = { version = "1", features = ["io-util", "macros", "net", "rt-multi-thread", "sync", "time"] }
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
+[profile.release]
+lto = "thin"
+strip = true

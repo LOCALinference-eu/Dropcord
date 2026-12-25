@@ -1,0 +1,24 @@
+[Unit]
+Description=Server load for the app
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/local/sbin/relay-status.py
+Restart=always
+RestartSec=5
+DynamicUser=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET
+SystemCallFilter=@system-service
+MemoryMax=64M
+CPUQuota=10%
+LimitNOFILE=512
+
+[Install]
+WantedBy=multi-user.target
