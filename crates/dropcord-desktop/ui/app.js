@@ -893,7 +893,7 @@ function settingsPage({ autostart }) {
       await show("home");
       toast("Saved");
     }),
-    h("div", { class: "row" }, h("p", { class: "muted small grow" }, `Dropcord ${state.version}. Closing this window keeps it running.`), button("Quit and disconnect", () => call("quit"))),
+    h("div", { class: "row" }, h("p", { class: "muted small grow" }, `Dropcord ${state.version}. Closing this window keeps it running.`, " ", button("Report a problem", () => call("open_report"), "plain")), button("Quit and disconnect", () => call("quit"))),
   ];
 }
 

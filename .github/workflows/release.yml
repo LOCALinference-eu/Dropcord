@@ -89,6 +89,8 @@ jobs:
           sh tools/ci.sh cargo build --release --locked -p dropcord-desktop -p dropcord-cli
           --target aarch64-apple-darwin --target x86_64-apple-darwin
       - run: sh tools/ci.sh sh deploy/macos/package.sh
+      # Zkouška na procesoru Apple je tady, na druhý takový počítač se někdy čeká i půl hodiny.
+      - run: sh tools/ci.sh sh deploy/macos/try.sh
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: package-mac
@@ -106,7 +108,6 @@ jobs:
         include:
           - { os: windows-2025, package: windows-x64, run: "pwsh -File deploy/windows/try.ps1 x64" }
           - { os: windows-11-arm, package: windows-arm64, run: "pwsh -File deploy/windows/try.ps1 arm64" }
-          - { os: macos-15, package: mac, run: sh deploy/macos/try.sh }
           - { os: macos-15-intel, package: mac, run: sh deploy/macos/try.sh }
           - { os: ubuntu-22.04, package: linux, run: sudo sh deploy/linux/try.sh }
           - { os: ubuntu-24.04-arm, package: linux, run: sudo sh deploy/linux/try.sh }
@@ -155,5 +156,5 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
         run: >
-          gh release create "$GITHUB_REF_NAME" --verify-tag --prerelease
+          gh release create "$GITHUB_REF_NAME" --verify-tag
           --title "Dropcord ${GITHUB_REF_NAME#v}" --notes-file deploy/github/notes.md files/*

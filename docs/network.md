@@ -32,6 +32,8 @@ In a direct connection the two computers see each other's IP address. **Hide my 
 
 ## New versions
 
+Dropcord has no telemetry: it does not measure how you use it and sends no statistics or crash reports.
+
 Dropcord reads `https://dropcord.localinference.eu/version.json`, a small file with the number of the newest version. This is the only thing it asks our website for.
 
 | Who asks | When |

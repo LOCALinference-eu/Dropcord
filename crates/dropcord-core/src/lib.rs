@@ -59,7 +59,7 @@ pub use relay_load::{RelayLoad, Slowed};
 pub use schedule::{Schedule, end_text};
 pub use served::{Offer, ServedModel, local_offer};
 pub use slowdown::{Notices, Slowdown};
-pub use updates::{Update, Updates};
+pub use updates::{Update, Updates, report_address};
 
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]

@@ -5,6 +5,7 @@ use std::{collections::BTreeMap, net::SocketAddr, time::Duration};
 use dropcord_core::{
     Agent, AgentSettings, Device, Engine, EngineModel, Error, HostSettings, Invite, Models,
     NetworkOptions, OWN_RELAY, Policy, RELAY_HOSTING, Relay, RelayLoad, Schedule, offered_relays,
+    report_address,
 };
 use serde::{Deserialize, Serialize};
 use tauri::State;
@@ -383,6 +384,12 @@ fn help_address(topic: Option<&str>) -> Option<String> {
 pub fn open_help(topic: Option<String>) -> Answer {
     let address = help_address(topic.as_deref()).ok_or("there is no such help topic")?;
     tauri_plugin_opener::open_url(address, None::<&str>).map_err(text)
+}
+
+/// Formulář pro nahlášení chyby. Předvyplní jen verzi a systém, odešle ho až uživatel.
+#[tauri::command]
+pub fn open_report() -> Answer {
+    tauri_plugin_opener::open_url(report_address(), None::<&str>).map_err(text)
 }
 
 /// Co je nového v nové verzi. Adresu zná a ověřilo jádro, okno ji neposílá.

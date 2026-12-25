@@ -85,3 +85,9 @@ Codes `context_length_exceeded` and `engine_error` stand for an error of the pro
 | … was not created by Dropcord or was edited, so it was left unchanged | delete that file if you do not need it, then connect again |
 | a backup needs at least two different providers | name two or more saved providers, each only once |
 | cannot listen on 127.0.0.1:… | another program uses the port, or Dropcord already runs in a window. Close one of them |
+
+## Report a problem
+
+If nothing here helps, [tell us on GitHub](https://github.com/LOCALinference-eu/Dropcord/issues/new?template=bug.yml). In the app, open **Settings** and click **Report a problem** at the bottom, the version is then filled in for you. You need a GitHub account.
+
+Write what you did, what you expected and the whole message. Everyone can read it, so never include invite links, relay tokens or your prompts.

@@ -63,6 +63,7 @@ fn main() {
             commands::forget_old_relay,
             commands::connect_agent,
             commands::open_help,
+            commands::open_report,
             commands::open_partner,
             commands::open_own_relay,
             commands::open_notes,

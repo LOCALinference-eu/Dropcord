@@ -21,9 +21,12 @@ echo "$PRETTY_NAME, $cpu"
 
 DROPCORD_DATA_DIR=$(mktemp -d)
 export DROPCORD_DATA_DIR DISPLAY=:5
-Xvfb :5 -screen 0 700x800x24 2>/dev/null &
+# Obrazovka nesmí přežít zkoušku ani držet její výpis, jinak by na ni GitHub čekal.
+Xvfb :5 -screen 0 700x800x24 >/dev/null 2>&1 &
+screen=$!
+trap 'kill $screen' EXIT
 sleep 2
-openbox 2>/dev/null &
+openbox >/dev/null 2>&1 &
 cat >/tmp/window.sh <<'END'
 set -e
 dropcord-desktop & app=$!
@@ -37,7 +40,7 @@ dropcord-desktop && echo "OK druhé spuštění"
 dropcord-desktop --quit
 wait $app && echo "OK ukončení"
 END
-timeout 90 dbus-run-session sh /tmp/window.sh
+timeout -k 5 90 dbus-run-session sh /tmp/window.sh
 dropcord --version
 dropcord relays
 dropcord status --json

@@ -18,4 +18,4 @@ In these pages, the **provider** is the computer that runs the model and shares 
 
 ## What has been tested
 
-Dropcord is in development. The tested combination is Windows on ARM64 as the provider, the Basalt engine, Windows and Linux containers as clients, and OpenCode 2.3, Codex 0.180 and Claude Code 2.1. Other engines and apps should work where this documentation says so, but they have not been tried yet. The Linux app with a window has been tested only in a container. There is no public download yet.
+Dropcord is a new project and 0.1.0 is its first public version. The tested combination is Windows on ARM64 as the provider, the Basalt engine, Windows and Linux containers as clients, and OpenCode 2.3, Codex 0.180 and Claude Code 2.1. Other engines and apps should work where this documentation says so, but they have not been tried yet. The Mac and Linux apps were installed and started automatically on clean computers, but nobody has used them every day yet.

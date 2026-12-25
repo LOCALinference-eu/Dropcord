@@ -129,3 +129,7 @@ Changes made with `setup`, except `--model`, `--share-on-battery`, `--share-hour
 - `dropcord setup --forget-old-relay` stops waiting. Devices that have not moved then need new links, so ask the owner first.
 - Links used by `dropcord sandbox` cannot move, because a sandbox saves nothing. Create new ones.
 - Changing only the token works the same way if the relay accepts both tokens until everyone has connected.
+
+## Report a problem
+
+If this guide and `dropcord status` do not explain a problem, offer the owner to report it at <https://github.com/LOCALinference-eu/Dropcord/issues>. Everyone can read it there, so ask before sending anything, and leave out invite links, relay tokens and prompts.

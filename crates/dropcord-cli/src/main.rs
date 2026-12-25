@@ -28,6 +28,7 @@ use report::Report;
     name = "dropcord",
     version,
     after_help = "Complete help: https://dropcord.localinference.eu/help/\n\
+        Report a problem: https://github.com/LOCALinference-eu/Dropcord/issues\n\
         AI agents: read `dropcord guide` first."
 )]
 struct Cli {

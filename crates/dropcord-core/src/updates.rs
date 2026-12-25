@@ -159,6 +159,16 @@ fn our_page(address: &str) -> Option<String> {
     (ours && plain && url.scheme() == "https").then(|| url.into())
 }
 
+/// Formulář na GitHubu pro nahlášení chyby, s vyplněnou verzí a systémem.
+pub fn report_address() -> String {
+    format!(
+        "https://github.com/LOCALinference-eu/Dropcord/issues/new?template=bug.yml&version={},%20{}%20{}",
+        CURRENT,
+        std::env::consts::OS,
+        std::env::consts::ARCH
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
