@@ -1,5 +1,7 @@
 //! Výsledek příkazu: text pro člověka a zároveň údaje pro programy a agenty.
 
+use std::io::Write;
+
 use serde::Serialize;
 use serde_json::{Map, Value};
 
@@ -34,9 +36,11 @@ impl Report {
     }
 
     pub fn print(self, json: bool) {
-        match json {
-            true => println!("{:#}", Value::Object(self.data)),
-            false => self.lines.iter().for_each(|line| println!("{line}")),
-        }
+        let text = match json {
+            true => format!("{:#}", Value::Object(self.data)),
+            false => self.lines.join("\n"),
+        };
+        // Příkaz jako `head` může výstup zavřít dřív, to není chyba.
+        let _ = writeln!(std::io::stdout(), "{text}");
     }
 }

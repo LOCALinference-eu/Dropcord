@@ -8,7 +8,10 @@ use std::{
     io,
     net::SocketAddr,
     pin::Pin,
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, AtomicUsize, Ordering},
+    },
     task::{Context, Poll, ready},
     time::Duration,
 };
@@ -31,7 +34,7 @@ use tokio::{
     net::TcpStream,
     sync::{OwnedSemaphorePermit, Semaphore},
     task::JoinSet,
-    time::{Sleep, sleep, timeout},
+    time::{Instant, Sleep, sleep, timeout, timeout_at},
 };
 
 use crate::{
@@ -54,6 +57,11 @@ const FIND_TIMEOUT: Duration = Duration::from_secs(3);
 /// Výchozí porty: Basalt a llama.cpp, vLLM a hipEngine, Halogen, LM Studio, Ollama.
 const USUAL_PORTS: [u16; 5] = [8080, 8000, 8731, 1234, 11434];
 const QUEUE_TIMEOUT: Duration = Duration::from_secs(300);
+/// Jak často se engine ptáme, zda už poskytovatel model nepoužívá.
+const ACTIVITY_INTERVAL: Duration = Duration::from_millis(500);
+/// Agent poskytovatele mezi požadavky chvíli pracuje, třeba spouští testy. Tak krátká
+/// přestávka ještě neznamená, že model nepotřebuje.
+const OWNER_PAUSE: Duration = Duration::from_secs(3);
 /// Jak dlouho smí zařízení neodebírat připravená data. Do té doby drží místo v enginu.
 const STALL_TIMEOUT: Duration = Duration::from_secs(60);
 /// Kolik dotazů na seznam modelů smí k enginu najednou. Nevztahují se na ně limity zařízení.
@@ -89,6 +97,10 @@ pub(crate) struct Gateway {
     /// Semafor obsluhuje čekající v pořadí, v jakém přišli.
     slots: Arc<Semaphore>,
     lists: Semaphore,
+    /// Dokud model používá poskytovatel sám, ostatní počkají.
+    owner_first: AtomicBool,
+    /// Kolik požadavků zařízení právě počítá engine.
+    sent: Arc<AtomicUsize>,
     pub(crate) limiter: Arc<Limiter>,
 }
 
@@ -97,11 +109,39 @@ impl Gateway {
         let slots = Arc::new(Semaphore::new(engine.parallel.clamp(1, Semaphore::MAX_PERMITS)));
         let model = Mutex::new(engine.model.clone());
         let lists = Semaphore::new(PARALLEL_LISTS);
-        Self { engine, model, slots, lists, limiter: Arc::new(limiter) }
+        Self {
+            engine,
+            model,
+            slots,
+            lists,
+            owner_first: AtomicBool::default(),
+            sent: Arc::default(),
+            limiter: Arc::new(limiter),
+        }
     }
 
     pub(crate) fn choose_model(&self, model: Option<String>) {
         *self.model.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = model;
+    }
+
+    pub(crate) fn set_owner_first(&self, owner_first: bool) {
+        self.owner_first.store(owner_first, Ordering::Relaxed);
+    }
+
+    /// Počká, dokud engine počítá něco, co nepřišlo od zařízení. Když engine nehlásí, co dělá,
+    /// nečeká se.
+    async fn wait_for_owner(&self) {
+        let mut used = None;
+        while self.owner_first.load(Ordering::Relaxed) {
+            let sent = self.sent.load(Ordering::Relaxed);
+            let Some(running) = self.engine.running().await else { return };
+            if running > sent {
+                used = Some(Instant::now());
+            } else if used.is_none_or(|used| used.elapsed() >= OWNER_PAUSE) {
+                return;
+            }
+            sleep(ACTIVITY_INTERVAL).await;
+        }
     }
 
     fn chosen_model(&self) -> Option<String> {
@@ -188,14 +228,16 @@ impl Gateway {
         let prepared = prepare(endpoint, &body, &policy)?;
         drop(body);
 
-        let slot = match timeout(QUEUE_TIMEOUT, self.slots.clone().acquire_owned()).await {
-            Ok(Ok(slot)) => slot,
-            _ => {
-                let message = "the engine is busy, try again later";
-                let busy = Refusal::new(StatusCode::SERVICE_UNAVAILABLE, "queue_timeout", message);
-                return Err(busy);
-            }
+        let deadline = Instant::now() + QUEUE_TIMEOUT;
+        let busy = || {
+            let message = "the engine is busy, try again later";
+            Refusal::new(StatusCode::SERVICE_UNAVAILABLE, "queue_timeout", message)
         };
+        let slot = match timeout_at(deadline, self.slots.clone().acquire_owned()).await {
+            Ok(Ok(slot)) => slot,
+            _ => return Err(busy()),
+        };
+        timeout_at(deadline, self.wait_for_owner()).await.map_err(|_| busy())?;
         // Poskytovatel mohl mezitím sdílení pozastavit nebo zařízení odebrat.
         self.limiter.policy(device)?;
         // Ověřuje se až po čekání ve frontě: požadavek na model, který poskytovatel mezitím
@@ -208,6 +250,7 @@ impl Gateway {
         let hide_usage = prepared.hide_usage;
         let disclosure = Disclosure::new(&model);
         let body = prepared.for_model(&model).into();
+        let counted = Counted::new(&self.sent);
         let sent = self.engine.send(Method::POST, &path, Some(body)).await;
         let (response, connection) = sent.inspect_err(|_| meter.spent = None)?;
 
@@ -223,6 +266,7 @@ impl Gateway {
                 meter,
                 _slot: slot,
                 _connection: connection,
+                _counted: counted,
             }
             .boxed_unsync()
         } else {
@@ -317,6 +361,21 @@ impl Engine {
     pub async fn models(&self) -> crate::Result<Vec<EngineModel>> {
         let list = self.list().await.map_err(|_| crate::Error::Engine(self.addr))?;
         Ok(read(list, self.model.as_deref()).into_iter().map(|(model, _)| model).collect())
+    }
+
+    /// Kolik požadavků engine právě počítá a kolik jich u něj čeká, ať přišly odkudkoli.
+    /// `None`, když to nehlásí. Basalt má počty ve `/v1/status`, llama.cpp stav míst ve `/slots`.
+    pub async fn running(&self) -> Option<usize> {
+        if let Ok(status) = self.read("/v1/status").await {
+            let count = |name: &str| status["concurrency"][name].as_u64();
+            if let Some(running) = count("running") {
+                return usize::try_from(running + count("queued").unwrap_or(0)).ok();
+            }
+        }
+        let slots = self.read("/slots").await.ok()?;
+        let busy = |slot: &Value| slot["is_processing"].as_bool();
+        let busy: Option<Vec<bool>> = slots.as_array()?.iter().map(busy).collect();
+        Some(busy?.into_iter().filter(|busy| *busy).count())
     }
 
     async fn list(&self) -> Result<Vec<Value>, Refusal> {
@@ -469,6 +528,22 @@ async fn collect(response: Response<Incoming>) -> Result<Bytes, Refusal> {
     Ok(body.map_err(|_| Refusal::engine())?.to_bytes())
 }
 
+/// Požadavek zařízení, který právě počítá engine.
+struct Counted(Arc<AtomicUsize>);
+
+impl Counted {
+    fn new(sent: &Arc<AtomicUsize>) -> Self {
+        sent.fetch_add(1, Ordering::Relaxed);
+        Self(sent.clone())
+    }
+}
+
+impl Drop for Counted {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::Relaxed);
+    }
+}
+
 /// Streamovaná odpověď enginu, která cestou počítá spotřebu. Do svého konce nebo
 /// zahození drží místo ve frontě.
 struct Metered {
@@ -477,6 +552,7 @@ struct Metered {
     meter: Meter,
     _slot: OwnedSemaphorePermit,
     _connection: HttpConnection,
+    _counted: Counted,
 }
 
 impl Body for Metered {

@@ -34,7 +34,7 @@ In a direct connection the two computers see each other's IP address. **Hide my 
 
 Dropcord has no telemetry: it does not measure how you use it and sends no statistics or crash reports.
 
-Dropcord reads `https://dropcord.localinference.eu/version.json`, a small file with the number of the newest version. This is the only thing it asks our website for.
+Dropcord reads `https://dropcord.localinference.eu/version.json`, a small file with the number of the newest version. This is the only thing it asks our website for by itself.
 
 | Who asks | When |
 |---|---|
@@ -43,7 +43,7 @@ Dropcord reads `https://dropcord.localinference.eu/version.json`, a small file w
 | `dropcord connect` and `dropcord sandbox` | never |
 
 - The request contains nothing about you, your version or your models. The website sees your IP address, like with any visit.
-- Nothing is downloaded or installed. If there is no answer, Dropcord says nothing and works as before.
+- Nothing is downloaded or installed until you click [Update now](files.md#updating). If there is no answer, Dropcord says nothing and works as before.
 - To turn it off, clear **Check for new versions** in Settings, or run `dropcord updates --check false`. Both change the same setting. A running `dropcord serve` stops asking too.
 - In a company network, allow `dropcord.localinference.eu` with port 443, or turn the check off. The proxy settings above apply here too.
 
@@ -62,7 +62,7 @@ Dropcord tells you when a server from the list slows somebody down. It never say
 
 - **Both sides see it**, because a slow connection of one side makes the answers slow on the other. The message says whose connection it is.
 - **In the window** there is a message on the main page, and the icon near the clock has an orange dot for as long as it lasts.
-- **The system shows one notification**, at most once a day for each server. To turn it off, clear **Show notifications** in Settings.
+- **The system shows one notification**, at most once a day for each server. To turn it off, clear [Show notifications](sharing.md#notifications) in Settings.
 - **On the command line** it is among the `warnings` of `dropcord status`. With `--json`, `relay_slowed` lists the `relay`, `who` (`null` means this computer) and the `cause`, `address` or `server`.
 
 The two sides tell each other over their encrypted connection. Dropcord reads the state of a server from the list at the address where the server reports its load. Your own relay has no such limit, so nothing is asked there.

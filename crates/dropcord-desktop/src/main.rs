@@ -7,7 +7,9 @@
 mod app;
 mod commands;
 mod notice;
+mod startup;
 mod tray;
+mod update;
 
 use std::{path::PathBuf, time::Duration};
 
@@ -21,11 +23,13 @@ const HIDDEN: &str = "--hidden";
 /// Ukončí běžící aplikaci, například před její aktualizací.
 const QUIT: &str = "--quit";
 const WINDOW: &str = "main";
+/// Proměnná s jinou složkou pro nastavení, například na zkoušku.
+const OWN_DATA_DIR: &str = "DROPCORD_DATA_DIR";
 /// Rychlé změny, například počítadla tokenů, se zveřejní najednou.
 const PUBLISH_INTERVAL: Duration = Duration::from_millis(250);
 
 fn main() {
-    let dir = std::env::var_os("DROPCORD_DATA_DIR").map(PathBuf::from);
+    let dir = std::env::var_os(OWN_DATA_DIR).map(PathBuf::from);
     let dir = dir.or_else(|| Some(dirs::data_local_dir()?.join("dropcord")));
     let dir = dir.expect("cannot find the data folder");
     // Jádro žije stejně dlouho jako program.
@@ -49,6 +53,8 @@ fn main() {
             commands::save_host,
             commands::choose_model,
             commands::share_on_battery,
+            commands::owner_first,
+            commands::engine_reports_activity,
             commands::set_schedule,
             commands::pause,
             commands::resume,
@@ -69,6 +75,9 @@ fn main() {
             commands::open_notes,
             commands::check_updates,
             commands::set_notices,
+            commands::install_update,
+            commands::whats_new,
+            commands::close_news,
             commands::autostart,
             commands::set_autostart,
             commands::quit,
@@ -146,8 +155,9 @@ pub fn open_window(app: &AppHandle) {
     });
 }
 
-/// Posílá změny stavu do lišty a otevřenému oknu. O zpomalení dá vědět i systémovým oznámením.
+/// Posílá změny stavu do lišty a otevřenému oknu. O důležitých dá vědět i systémovým oznámením.
 async fn publish(app: AppHandle, core: &'static App) {
+    let mut before = None;
     loop {
         let snapshot = core.snapshot().await;
         tray::show(&app, &snapshot);
@@ -161,6 +171,19 @@ async fn publish(app: AppHandle, core: &'static App) {
                 notice::show(&app, dir, "The relay server is slow", &slowed.text);
             }
         }
+        // Kdo se na okno dívá, vidí změnu tam.
+        let window = app.get_webview_window(WINDOW);
+        let is_watched = window.is_some_and(|window| window.is_focused().unwrap_or(false));
+        for event in before.as_ref().map(|before| snapshot.events(before)).unwrap_or_default() {
+            let is_due = match &event.about {
+                Some(about) => core.notices.is_due(about),
+                None => core.notices.enabled(),
+            };
+            if is_due && !is_watched {
+                notice::show(&app, &app.state::<DataDir>().0, event.title, &event.text);
+            }
+        }
+        before = Some(snapshot);
         tokio::time::sleep(PUBLISH_INTERVAL).await;
         core.changed.notified().await;
     }

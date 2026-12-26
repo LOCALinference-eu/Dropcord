@@ -4,12 +4,12 @@
 use std::{path::PathBuf, time::Duration};
 
 use iroh::tls::default_provider;
-use reqwest::{Client, Proxy, StatusCode, Url, redirect::Policy};
+use reqwest::{Client, ClientBuilder, Proxy, StatusCode, Url, redirect::Policy};
 use serde::{Deserialize, Serialize};
 use tokio::time::sleep;
 
 use crate::{
-    Result,
+    Release, Result, changelog,
     file::JsonFile,
     network::{authorities, env, proxy},
 };
@@ -47,6 +47,27 @@ pub struct Updates {
 #[derive(Serialize, Deserialize)]
 struct AppSettings {
     check_updates: bool,
+    /// Verze, jejíž novinky už uživatel viděl. Verze 0.1.0 ji nezapisovala.
+    #[serde(default)]
+    seen: Option<String>,
+    /// Verze, na kterou se právě aktualizuje.
+    #[serde(default)]
+    installing: Option<String>,
+}
+
+impl Default for AppSettings {
+    fn default() -> Self {
+        Self { check_updates: true, seen: None, installing: None }
+    }
+}
+
+/// Co říct po spuštění jiné verze než minule.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct News {
+    /// Verze, jejichž novinky uživatel ještě neviděl, nejnovější první.
+    pub releases: Vec<Release>,
+    /// Verze, jejíž instalace se nepovedla.
+    pub failed: Option<String>,
 }
 
 impl Updates {
@@ -62,7 +83,47 @@ impl Updates {
 
     pub fn set_enabled(&self, check_updates: bool) -> Result<()> {
         self.settings().update(|settings| {
-            *settings = Some(AppSettings { check_updates });
+            settings.get_or_insert_default().check_updates = check_updates;
+            Ok(())
+        })
+    }
+
+    /// Zjistí po spuštění, co je nového od minula. `used` říká, že nastavení už nějaké je,
+    /// takže jde o aktualizaci, a ne o první spuštění.
+    pub fn start(&self, used: bool) -> Result<News> {
+        self.start_as(CURRENT, used)
+    }
+
+    fn start_as(&self, current: &str, used: bool) -> Result<News> {
+        self.settings().update(|settings| {
+            let settings = settings.get_or_insert_default();
+            let current_numbers = numbers(current);
+            let failed = settings.installing.take();
+            let failed = failed.filter(|version| numbers(version) > current_numbers);
+            let seen = settings
+                .seen
+                .get_or_insert_with(|| if used { "0.1.0" } else { current }.to_owned());
+            let (seen, mut releases) = (numbers(seen), changelog());
+            releases.retain(|release| {
+                let version = numbers(release.version);
+                version > seen && version <= current_numbers
+            });
+            Ok(News { releases, failed })
+        })
+    }
+
+    /// Uživatel novinky této verze viděl.
+    pub fn set_seen(&self) -> Result<()> {
+        self.settings().update(|settings| {
+            settings.get_or_insert_default().seen = Some(CURRENT.to_owned());
+            Ok(())
+        })
+    }
+
+    /// Zapamatuje si, na jakou verzi se přechází, aby se po spuštění poznal neúspěch.
+    pub fn set_installing(&self, version: Option<&str>) -> Result<()> {
+        self.settings().update(|settings| {
+            settings.get_or_insert_default().installing = version.map(ToOwned::to_owned);
             Ok(())
         })
     }
@@ -101,15 +162,8 @@ async fn ask(
     timeout: Duration,
 ) -> Result<Option<Update>, Box<dyn std::error::Error + Send + Sync>> {
     let url = Url::parse(address)?;
-    let mut client = Client::builder()
-        .timeout(timeout)
-        .redirect(Policy::none())
-        .tls_backend_preconfigured(authorities().client_config(default_provider())?)
-        .no_proxy();
-    if let Some(proxy) = url.host_str().and_then(|host| proxy(host, env)) {
-        client = client.proxy(Proxy::all(proxy.as_str())?);
-    }
-    let mut response = client.build()?.get(url).send().await?;
+    let client = web_client(&url, Policy::none())?.timeout(timeout).build()?;
+    let mut response = client.get(url).send().await?;
     if response.status() != StatusCode::OK {
         return Ok(None);
     }
@@ -121,6 +175,21 @@ async fn ask(
         }
     }
     Ok(newer(&body, CURRENT))
+}
+
+/// Připojení k webu se stejnými pravidly pro proxy a certifikáty, jaká má zbytek programu.
+pub(crate) fn web_client(
+    url: &Url,
+    redirect: Policy,
+) -> Result<ClientBuilder, Box<dyn std::error::Error + Send + Sync>> {
+    let client = Client::builder()
+        .redirect(redirect)
+        .tls_backend_preconfigured(authorities().client_config(default_provider())?)
+        .no_proxy();
+    Ok(match url.host_str().and_then(|host| proxy(host, env)) {
+        Some(proxy) => client.proxy(Proxy::all(proxy.as_str())?),
+        None => client,
+    })
 }
 
 #[derive(Deserialize)]
@@ -140,7 +209,7 @@ fn newer(answer: &[u8], current: &str) -> Option<Update> {
 }
 
 /// Přesně tři čísla oddělená tečkou, nic jiného nevydáváme.
-fn numbers(version: &str) -> Option<[u32; 3]> {
+pub(crate) fn numbers(version: &str) -> Option<[u32; 3]> {
     let digits = |part: &str| part.bytes().all(|byte| byte.is_ascii_digit());
     let mut parts = version.split('.').map(|part| part.parse().ok().filter(|_| digits(part)));
     let numbers = [parts.next()??, parts.next()??, parts.next()??];
@@ -243,6 +312,35 @@ mod tests {
         assert!(updates.enabled());
         std::fs::write(dir.path().join("app.json"), "{").unwrap();
         assert!(!updates.enabled());
+    }
+
+    #[test]
+    fn news_wait_until_seen() {
+        let dir = tempfile::tempdir().unwrap();
+        let updates = Updates::new(dir.path());
+        let versions = |news: News| news.releases.iter().map(|r| r.version).collect::<Vec<_>>();
+        // Po první instalaci není co oznamovat, po aktualizaci z 0.1.0 ano.
+        assert_eq!(updates.start_as("0.2.0", false).unwrap(), News::default());
+        std::fs::remove_file(dir.path().join("app.json")).unwrap();
+        std::fs::write(dir.path().join("app.json"), r#"{"check_updates": false}"#).unwrap();
+        assert_eq!(versions(updates.start_as("0.2.0", true).unwrap()), ["0.2.0"]);
+        assert_eq!(versions(updates.start_as("0.2.0", true).unwrap()), ["0.2.0"]);
+        assert!(!updates.enabled());
+        // Verze, která se teprve chystá, se neukáže.
+        assert!(versions(updates.start_as("0.1.0", true).unwrap()).is_empty());
+        updates.set_seen().unwrap();
+        assert!(updates.start(true).unwrap().releases.is_empty());
+    }
+
+    #[test]
+    fn failed_installation_is_told_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let updates = Updates::new(dir.path());
+        updates.set_installing(Some("999.0.0")).unwrap();
+        assert_eq!(updates.start(false).unwrap().failed.as_deref(), Some("999.0.0"));
+        assert_eq!(updates.start(false).unwrap().failed, None);
+        updates.set_installing(Some(CURRENT)).unwrap();
+        assert_eq!(updates.start(false).unwrap().failed, None);
     }
 
     /// Odpověď místního serveru a požadavek, který dostal.

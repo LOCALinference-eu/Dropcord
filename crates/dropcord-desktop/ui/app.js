@@ -9,6 +9,9 @@ const { listen } = window.__TAURI__.event;
 let state;
 /// `home` se překresluje při každé změně stavu, `usage` se obnovuje sama. `setup` a `settings` jsou formuláře, ty ne.
 let view = "home";
+let autostart = false;
+/// Zda engine hlásí, co dělá. `null`, dokud se to neví.
+let reports = null;
 let engine = { models: null, name: null, error: null };
 /// Vytížení a odezva serverů z nabídky podle jejich označení, `null` u serveru, který neodpovídá.
 const loads = {};
@@ -669,12 +672,37 @@ function appDialog(name) {
 
 /// Nová verze. Obyčejná je nenápadný řádek, oprava bezpečnosti má být vidět.
 function updateNotice({ version, safety }) {
-  const notes = button("See what is new", () => call("open_notes"), safety ? "main" : "plain");
-  if (!safety) return h("p", { class: "row muted" }, `Version ${version} is available`, notes);
-  return h("ul", { class: "list" }, h("li", {}, dot("bad"), h("div", { class: "grow" },
-    h("h3", { class: "bad" }, `Version ${version} fixes a security problem`),
-    h("p", { class: "muted" }, `You have ${state.version}. Install the new one soon.`)), notes));
+  const { can_update, updating } = state;
+  const text = updating && {
+    downloading: () => `Downloading version ${version}, ${updating.percent} %`,
+    finishing: () => "Waiting for answers in progress to finish. New requests are told to try again shortly",
+    installing: () => `Installing. ${/Linux/.test(navigator.userAgent) ? "Your system may ask for a password. " : ""}Dropcord closes and opens again by itself`,
+    failed: () => `Version ${version} was not installed: ${updating.reason}`,
+  }[updating.step]();
+  const busy = updating && updating.step !== "failed";
+  const buttons = h("div", { class: "row" },
+    button("See what is new", () => call("open_notes"), can_update || !safety ? "plain" : "main"),
+    can_update && !busy && button(updating ? "Try again" : "Update now", () => call("install_update"), "main"));
+  return h("ul", { class: "list" }, h("li", {}, dot(safety || (updating && !busy) ? "bad" : "good"), h("div", { class: "grow" },
+    h("h3", { class: safety && "bad" }, safety ? `Version ${version} fixes a security problem` : `Version ${version} is available`),
+    h("p", { class: "muted", role: "status" }, text ? sentence(text) : `You have ${state.version}.${safety ? " Install the new one soon." : ""}`)), !busy && buttons));
 }
+
+const changes = (releases) => releases.map(({ version, date, changes }) => h("section", { class: "news" },
+  h("h3", {}, version, date && h("span", { class: "muted" }, ` ${new Date(`${date}T12:00`).toLocaleDateString("en", { dateStyle: "long" })}`)),
+  h("ul", {}, changes.map(({ title, text }) => h("li", {}, title && h("strong", {}, `${title}. `), text)))));
+
+/// Aplikace se od minula změnila. Zmizí, až ji uživatel zavře.
+const newsNotice = ({ releases, failed }) => h("ul", { class: "list what-is-new" }, h("li", {}, dot(failed ? "bad" : "good"), h("div", { class: "grow" },
+  h("h3", {}, failed ? `Version ${failed} was not installed` : `Dropcord was updated to ${state.version}`),
+  failed && h("p", { class: "muted" }, "You still have the previous version and nothing is lost. Try again, or download the new one from our website."),
+  releases.length > 0 && h("details", { open: true }, h("summary", {}, "What is new"), changes(releases))),
+  button("Got it", () => call("close_news"))));
+
+const newsDialog = async () => {
+  const releases = await call("whats_new");
+  if (releases) openDialog(h("div", {}, h("h2", {}, "What is new"), changes(releases), h("div", { class: "row end" }, button("Close", closeDialog))));
+};
 
 /// Relay některou stranu zpomaluje. Říká to jádro, tady je k tomu cesta ven.
 const slowedNotice = () => h("ul", { class: "list" }, h("li", {}, dot("wait"), h("div", { class: "grow notice" },
@@ -712,6 +740,7 @@ function homePage() {
   const errors = [host_error, clients_error].filter(Boolean).map((error) => h("p", { class: "bad" }, sentence(error)));
   return [
     state.update && updateNotice(state.update),
+    (state.news.releases.length > 0 || state.news.failed) && newsNotice(state.news),
     ...errors,
     state.slowed.length > 0 && slowedNotice(),
     host?.moving.length > 0 && movingNotice(host.moving),
@@ -722,7 +751,7 @@ function homePage() {
     !host && !clients.length && !errors.length && welcome(),
     host && !clients.length && h("div", {}, button("Use a shared model", () => joinDialog(), "plain")),
     !host && !host_error && clients.length > 0 && h("div", {}, button("Share a model from this computer", () => show("setup"), "plain")),
-    (host || clients.length > 0) && h("p", { class: "muted small" }, `You can close this window. ${host ? "Sharing" : "The connection"} keeps running. To come back, start Dropcord again or use its icon near the clock, if your system shows one.`),
+    (host || clients.length > 0) && h("p", { class: "muted small" }, `You can close this window. ${host ? "Sharing" : "The connection"} keeps running${autostart ? " and starts again when you sign in" : ""}. To come back, start Dropcord again or use its icon near the clock, if your system shows one.`),
   ].flat();
 }
 
@@ -858,18 +887,22 @@ function scheduleFields({ schedule }) {
   }), fields];
 }
 
-function settingsPage({ autostart }) {
+function settingsPage() {
   const { host } = state;
   return [
     h("section", {}, h("h2", {}, "General"),
       check("autostart", "Start when I sign in", autostart, "Runs in the background, without this window.",
-        (event) => call("set_autostart", { enabled: event.target.checked })),
+        (event) => call("set_autostart", { enabled: event.target.checked }).then(askAutostart)),
       host && check("battery", "Share while on battery", host.share_on_battery, "Otherwise sharing pauses until you plug in.",
         (event) => call("share_on_battery", { allowed: event.target.checked })),
       host && scheduleFields(host),
-      check("updates", "Check for new versions", state.check_updates, "Asks our website once a day. Nothing installs by itself.",
+      host && check("owner_first", "My own use goes first", host.owner_first, reports === false
+        ? "Your engine does not report what it is doing, so this has no effect with it."
+        : "Requests from others wait while you use the model on this computer.",
+        (event) => call("owner_first", { enabled: event.target.checked })),
+      check("updates", "Check for new versions", state.check_updates, "Asks our website once a day. Nothing installs until you say so.",
         (event) => call("check_updates", { enabled: event.target.checked })),
-      check("notices", "Show notifications", state.notices, "Only when a relay server slows you or the other side down, once a day at most.",
+      check("notices", "Show notifications", state.notices, "When a device connects or reaches its limit, when sharing pauses on battery and when a relay server is slow.",
         (event) => call("set_notices", { enabled: event.target.checked }))),
     host && onSubmit(h("form", {},
       h("section", {}, h("h2", {}, "This computer"), h("div", { class: "two" },
@@ -893,7 +926,7 @@ function settingsPage({ autostart }) {
       await show("home");
       toast("Saved");
     }),
-    h("div", { class: "row" }, h("p", { class: "muted small grow" }, `Dropcord ${state.version}. Closing this window keeps it running.`, " ", button("Report a problem", () => call("open_report"), "plain")), button("Quit and disconnect", () => call("quit"))),
+    h("div", { class: "row" }, h("p", { class: "muted small grow" }, `Dropcord ${state.version}. Closing this window keeps it running.`, " ", button("What is new", newsDialog, "plain"), " ", button("Report a problem", () => call("open_report"), "plain")), button("Quit and disconnect", () => call("quit"))),
   ];
 }
 
@@ -979,19 +1012,23 @@ async function show(name) {
     fill($("page"), [periodChoice(), h("div", { id: "usage" })]);
     await showUsage();
   } else {
-    const data = name === "setup"
-      ? { engines: await invoke("find_engines").catch(() => []), name: await invoke("computer_name") }
-      : { autostart: await invoke("autostart") };
+    const data = name === "setup" && { engines: await invoke("find_engines").catch(() => []), name: await invoke("computer_name") };
+    await askAutostart();
+    if (name === "settings") reports = state.host ? await invoke("engine_reports_activity").catch(() => null) : null;
     view = name;
     fill($("bar"), bar());
-    fill($("page"), name === "setup" ? setupPage(data) : settingsPage(data));
+    fill($("page"), name === "setup" ? setupPage(data) : settingsPage());
     askLoads();
   }
   scrollTo(0, 0);
 }
 
+async function askAutostart() {
+  autostart = await invoke("autostart");
+}
+
 async function refresh() {
-  state = await invoke("snapshot");
+  [state] = await Promise.all([invoke("snapshot"), askAutostart()]);
   render();
 }
 

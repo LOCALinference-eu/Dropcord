@@ -123,6 +123,8 @@ pub struct FakeEngine {
     pub models: Arc<Mutex<Vec<(&'static str, &'static str)>>>,
     /// Hlavičky a tělo každého požadavku kromě dotazů na seznam modelů.
     pub seen: Arc<Mutex<Vec<(String, String)>>>,
+    /// Kolik vlastních požadavků poskytovatele engine počítá. `None` znamená, že to nehlásí.
+    pub own: Arc<Mutex<Option<usize>>>,
     /// Hlásí požadavky, které gateway opustila před koncem.
     pub abandoned: mpsc::UnboundedReceiver<()>,
 }
@@ -140,12 +142,15 @@ impl FakeEngine {
         let names = ["maly", "velky", "mlci", "nekonecny", "chyba"];
         let models = Arc::new(Mutex::new(names.map(|name| (name, "loaded")).to_vec()));
         let (log, listed) = (seen.clone(), models.clone());
+        let own = Arc::new(Mutex::new(None));
+        let activity = Activity { own: own.clone(), sent: Arc::default() };
         tokio::spawn(async move {
             while let Ok((tcp, _)) = listener.accept().await {
-                tokio::spawn(answer(tcp, log.clone(), listed.clone(), sender.clone()));
+                let activity = activity.clone();
+                tokio::spawn(answer(tcp, log.clone(), listed.clone(), sender.clone(), activity));
             }
         });
-        Self { addr, models, seen, abandoned }
+        Self { addr, models, seen, own, abandoned }
     }
 
     pub fn engine(&self) -> Engine {
@@ -162,11 +167,35 @@ impl FakeEngine {
     }
 }
 
+/// Co engine hlásí o své práci. Požadavky zařízení počítá `sent`.
+#[derive(Clone)]
+struct Activity {
+    own: Arc<Mutex<Option<usize>>>,
+    sent: Arc<Mutex<usize>>,
+}
+
+/// Jeden požadavek zařízení, dokud ho engine počítá.
+struct Working(Arc<Mutex<usize>>);
+
+impl Working {
+    fn new(sent: &Arc<Mutex<usize>>) -> Self {
+        *sent.lock().unwrap() += 1;
+        Self(sent.clone())
+    }
+}
+
+impl Drop for Working {
+    fn drop(&mut self) {
+        *self.0.lock().unwrap() -= 1;
+    }
+}
+
 async fn answer(
     mut tcp: TcpStream,
     seen: Arc<Mutex<Vec<(String, String)>>>,
     models: Arc<Mutex<Vec<(&'static str, &'static str)>>>,
     abandoned: mpsc::UnboundedSender<()>,
+    activity: Activity,
 ) {
     let (read, mut write) = tcp.split();
     let mut read = BufReader::new(read);
@@ -187,7 +216,10 @@ async fn answer(
     let body = String::from_utf8(body).unwrap();
     let is_list = first.starts_with("GET /v1/models ");
     let is_status = first.starts_with("GET /v1/models/status ");
-    if !is_list && !is_status {
+    let is_activity = first.starts_with("GET /v1/status ") || first.starts_with("GET /slots ");
+    let is_work = !is_list && !is_status && !is_activity;
+    let _working = is_work.then(|| Working::new(&activity.sent));
+    if is_work {
         seen.lock().unwrap().push((format!("{first}{headers}"), body.clone()));
     }
 
@@ -196,7 +228,17 @@ async fn answer(
             "HTTP/1.1 {status}\r\ncontent-type: {kind}\r\nx-secret: engine\r\nconnection: close\r\n\r\n{body}"
         )
     };
-    let text = if is_list {
+    let own = *activity.own.lock().unwrap();
+    let text = if is_activity {
+        match own.filter(|_| first.contains("/v1/status")) {
+            Some(own) => {
+                let running = own + *activity.sent.lock().unwrap();
+                let status = format!(r#"{{"concurrency":{{"running":{running},"queued":0}}}}"#);
+                respond("200 OK", "application/json", &status)
+            }
+            None => respond("404 Not Found", "application/json", "{}"),
+        }
+    } else if is_list {
         let entry = |(name, status): &(&str, &str)| match *status {
             "" => format!(r#"{{"id":"{name}"}}"#),
             status if status.starts_with("omlx") => {

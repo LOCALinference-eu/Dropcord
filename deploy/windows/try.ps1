@@ -43,6 +43,15 @@ Assert-True "instalace přes běžící aplikaci" (Install-App)
 Assert-True "běžící aplikace se před ní ukončila" (-not (Get-App))
 
 Start-Process "$folder\dropcord-desktop.exe" --hidden
+Wait-For "aplikace před aktualizací" { Get-App }
+Start-Sleep 3
+$before = (Get-App).Id
+Assert-True "instalátor spuštěný aktualizací" ((Start-Process $setup "/S /UPDATE" -Wait:$false -PassThru) -ne $null)
+Wait-For "po aktualizaci se aplikace otevřela znovu" { $now = Get-App; $now -and $now.Id -ne $before -and $now.MainWindowTitle -eq "Dropcord" }
+Start-Process "$folder\dropcord-desktop.exe" --quit -Wait
+Wait-For "ukončení po aktualizaci" { -not (Get-App) }
+
+Start-Process "$folder\dropcord-desktop.exe" --hidden
 Wait-For "spuštění na pozadí" { Get-App }
 Start-Sleep 3
 Start-Process "$folder\dropcord-desktop.exe" --quit -Wait

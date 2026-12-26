@@ -9,6 +9,7 @@
 
 mod agents;
 mod backup;
+mod changelog;
 mod client;
 mod client_store;
 mod disclosure;
@@ -31,6 +32,7 @@ mod request;
 mod schedule;
 mod served;
 mod slowdown;
+mod update_file;
 mod updates;
 mod usage;
 
@@ -38,6 +40,7 @@ use std::path::PathBuf;
 
 pub use agents::{Agent, AgentSettings};
 pub use backup::{Backup, BackupStatus, Source};
+pub use changelog::{Change, Release, changelog};
 pub use client::{Client, ClientConfig, ClientStatus, HostLink};
 pub use client_store::{ClientStore, SavedBackup, SavedHost};
 pub use gateway::Engine;
@@ -59,7 +62,8 @@ pub use relay_load::{RelayLoad, Slowed};
 pub use schedule::{Schedule, end_text};
 pub use served::{Offer, ServedModel, local_offer};
 pub use slowdown::{Notices, Slowdown};
-pub use updates::{Update, Updates, report_address};
+pub use update_file::{DownloadedUpdate, can_check_updates, download_update};
+pub use updates::{News, Update, Updates, report_address};
 
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
@@ -115,6 +119,8 @@ pub enum Error {
     RelayDenied,
     #[error("the provider could not finish pairing")]
     PairingFailed,
+    #[error("cannot download the update, {0}")]
+    Update(&'static str),
     #[error("the engine at {0} is not responding correctly")]
     Engine(std::net::SocketAddr),
 }

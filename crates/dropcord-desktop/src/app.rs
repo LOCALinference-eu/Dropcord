@@ -10,12 +10,17 @@ use std::{
 use dropcord_core::{
     Agent, AgentSettings, Allowance, Backup, Client, ClientStatus, ClientStore, Device, EndpointId,
     Error, History, HostLink, HostSettings, HostStatus, HostStore, Live, Moving, NetworkOptions,
-    Notices, Offer, OfferedRelay, Paused, PendingInvite, Policy, Relay, RelayState, Result, Route,
-    SavedBackup, SavedHost, Schedule, ServedModel, Slowdown, StoredHost, Update, Updates, Usage,
-    offered_relays, on_battery,
+    News, Notices, Offer, OfferedRelay, Paused, PendingInvite, Policy, Relay, RelayState, Result,
+    Route, SavedBackup, SavedHost, Schedule, ServedModel, Slowdown, StoredHost, Update, Updates,
+    Usage, offered_relays, on_battery,
 };
 use serde::Serialize;
 use tokio::sync::{Mutex, Notify, watch};
+
+use crate::{
+    startup,
+    update::{self, Step},
+};
 
 /// Jak často se zkouší spustit to, co spustit nešlo, například kvůli obsazenému portu.
 const RETRY: Duration = Duration::from_secs(5);
@@ -24,8 +29,10 @@ pub struct App {
     pub host: HostStore,
     pub clients: ClientStore,
     pub notices: Notices,
-    updates: Updates,
+    pub updates: Updates,
     update: StdMutex<Option<Update>>,
+    updating: StdMutex<Option<Step>>,
+    news: StdMutex<News>,
     running: Mutex<Running>,
     /// Probudí toho, kdo zveřejňuje stav.
     pub changed: Notify,
@@ -43,12 +50,19 @@ struct Running {
 
 impl App {
     pub fn new(dir: PathBuf) -> Self {
+        let (host, clients, updates) =
+            (HostStore::new(&dir), ClientStore::new(&dir), Updates::new(&dir));
+        // Složka po dřívější aktualizaci. Instalátor ve Windows může ještě chvíli běžet.
+        let _ = std::fs::remove_dir_all(dir.join("update"));
+        let news = updates.start(!startup::is_first_use(&host, &clients)).unwrap_or_default();
         Self {
-            host: HostStore::new(&dir),
-            clients: ClientStore::new(&dir),
+            host,
+            clients,
             notices: Notices::new(&dir),
-            updates: Updates::new(&dir),
+            updates,
             update: StdMutex::default(),
+            updating: StdMutex::default(),
+            news: StdMutex::new(news),
             running: Mutex::default(),
             changed: Notify::new(),
         }
@@ -74,6 +88,47 @@ impl App {
     pub fn update(&self) -> Option<Update> {
         let update = self.update.lock().expect("zámek nikdo neopustí v chybě").clone();
         update.filter(|_| self.updates.enabled())
+    }
+
+    /// `false`, když aktualizace už běží.
+    pub fn begin_update(&self) -> bool {
+        let mut updating = self.updating.lock().expect("zámek nikdo neopustí v chybě");
+        let idle = matches!(*updating, None | Some(Step::Failed { .. }));
+        if idle {
+            *updating = Some(Step::Downloading { percent: 0 });
+            self.changed.notify_one();
+        }
+        idle
+    }
+
+    pub fn set_step(&self, step: Step) {
+        let mut updating = self.updating.lock().expect("zámek nikdo neopustí v chybě");
+        if updating.as_ref() != Some(&step) {
+            *updating = Some(step);
+            self.changed.notify_one();
+        }
+    }
+
+    /// Nechá doběhnout odpovědi pro ostatní a nové požadavky nepřijme.
+    pub async fn finish(&self, longest: Duration) {
+        // Zámek se hned pustí, potřebuje ho i okno.
+        let wait = self.running.lock().await.host.as_ref().map(|host| host.finish(longest));
+        if let Some(wait) = wait {
+            wait.await;
+        }
+    }
+
+    pub async fn reopen(&self) {
+        if let Some(host) = &self.running.lock().await.host {
+            host.reopen();
+        }
+    }
+
+    /// Uživatel si přečetl, co je nového.
+    pub fn close_news(&self) -> Result<()> {
+        *self.news.lock().expect("zámek nikdo neopustí v chybě") = News::default();
+        self.changed.notify_one();
+        self.updates.set_seen()
     }
 
     /// Drží v běhu vše, co je uložené. Samo neskončí.
@@ -307,7 +362,10 @@ impl App {
             backup,
             version: env!("CARGO_PKG_VERSION"),
             check_updates: self.updates.enabled(),
+            can_update: self.update().is_some() && update::is_possible(),
             update: self.update(),
+            updating: self.updating.lock().expect("zámek nikdo neopustí v chybě").clone(),
+            news: self.news.lock().expect("zámek nikdo neopustí v chybě").clone(),
             host,
             host_error,
             clients,
@@ -315,6 +373,49 @@ impl App {
             agents: Agent::ALL.into_iter().map(AgentView::read).collect(),
             offered_relays: offered_relays(),
         }
+    }
+}
+
+/// Zpráva pro uživatele, když se něco změnilo a okno nemusí být otevřené.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Event {
+    pub title: &'static str,
+    pub text: String,
+    /// O čem je, když se má totéž říct nejvýš jednou za den.
+    pub about: Option<String>,
+}
+
+impl Snapshot {
+    /// Co se stalo od předchozího stavu.
+    pub fn events(&self, before: &Self) -> Vec<Event> {
+        let (Some(host), Some(old)) = (&self.host, &before.host) else { return Vec::new() };
+        let mut events = Vec::new();
+        for device in &host.devices {
+            let name = &device.name;
+            let Some(old) = old.devices.iter().find(|old| old.name == *name) else {
+                let text = format!("{name} used your invite link and can use your model now.");
+                events.push(Event { title: "A new device connected", text, about: None });
+                continue;
+            };
+            let is_over = |device: &DeviceView| {
+                device.policy.tokens_per_day.is_some_and(|limit| device.usage.tokens() >= limit)
+            };
+            if is_over(device) && !is_over(old) {
+                let text = format!(
+                    "{name} used up its tokens for today and has to wait until midnight UTC. You \
+                     can raise the limit in Dropcord."
+                );
+                let day = chrono::Utc::now().date_naive();
+                let about = Some(format!("limit {day} {name}"));
+                events.push(Event { title: "A device reached its limit", text, about });
+            }
+        }
+        if host.paused == Some(Paused::Battery) && old.paused.is_none() {
+            let text = "This computer runs on battery. Sharing resumes when you plug it in.";
+            let about = Some("battery".to_owned());
+            events.push(Event { title: "Sharing is paused", text: text.to_owned(), about });
+        }
+        events
     }
 }
 
@@ -358,6 +459,10 @@ pub struct Snapshot {
     version: &'static str,
     check_updates: bool,
     update: Option<Update>,
+    /// Zda ji jde nainstalovat jedním klepnutím.
+    can_update: bool,
+    updating: Option<Step>,
+    news: News,
     /// Zda se smí ukazovat oznámení systému.
     notices: bool,
     /// Co a koho relaye právě zpomalují.
@@ -401,6 +506,7 @@ pub struct HostView {
     parallel: usize,
     model: Option<String>,
     share_on_battery: bool,
+    owner_first: bool,
     schedule: Schedule,
     pub running: bool,
     pub error: Option<String>,
@@ -483,6 +589,7 @@ impl HostView {
             parallel: settings.parallel,
             model: settings.model,
             share_on_battery: settings.share_on_battery,
+            owner_first: settings.owner_first,
             schedule: settings.schedule,
             name: settings.name,
             running,
@@ -678,4 +785,48 @@ fn keep_agents_current<T: Send + Sync + 'static>(
             }
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use dropcord_core::{SecretKey, Usage};
+
+    use super::*;
+
+    #[tokio::test]
+    async fn only_changes_are_announced() {
+        let dir = tempfile::tempdir().unwrap();
+        let core = App::new(dir.path().to_owned());
+        let relay = Relay::new("https://relay.example.org").unwrap();
+        let mut settings =
+            HostSettings::new("Pokus".to_owned(), relay, "127.0.0.1:8080".parse().unwrap());
+        let snapshot = async |settings: &HostSettings, used, paused| {
+            let ids = settings.devices.keys();
+            let usage = Usage { input_tokens: used, ..Usage::default() };
+            let usage = ids.map(|id| (*id, usage)).collect();
+            let mut host = HostView::new(settings.clone(), None, &usage, None);
+            host.paused = paused;
+            Snapshot { host: Some(host), ..core.snapshot().await }
+        };
+        let titles = |now: &Snapshot, before: &Snapshot| {
+            now.events(before).into_iter().map(|event| event.title).collect::<Vec<_>>()
+        };
+        let empty = snapshot(&settings, 0, None).await;
+        let mut policy = Policy::new(dropcord_core::Models::auto());
+        policy.tokens_per_day = Some(100);
+        let device = Device { name: "Notebook".to_owned(), policy };
+        settings.devices.insert(SecretKey::generate().public(), device);
+        let paired = snapshot(&settings, 99, None).await;
+        let over = snapshot(&settings, 100, None).await;
+        assert_eq!(titles(&paired, &empty), ["A new device connected"]);
+        assert_eq!(titles(&over, &paired), ["A device reached its limit"]);
+        assert!(titles(&over, &over).is_empty() && titles(&paired, &over).is_empty());
+
+        let battery = snapshot(&settings, 100, Some(Paused::Battery)).await;
+        let manual = snapshot(&settings, 100, Some(Paused::Manual { until: None })).await;
+        assert_eq!(titles(&battery, &over), ["Sharing is paused"]);
+        assert!(titles(&manual, &over).is_empty() && titles(&battery, &manual).is_empty());
+        // Po spuštění se nehlásí, co už bylo nastavené.
+        assert!(titles(&over, &core.snapshot().await).is_empty());
+    }
 }

@@ -60,6 +60,10 @@ pub struct HostSettings {
     /// Sdílet i při běhu na baterii.
     #[serde(default)]
     pub share_on_battery: bool,
+    /// Dokud poskytovatel model používá sám, ostatní počkají. Vypnuté se neukládá, aby soubor
+    /// přečetla i starší verze.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub owner_first: bool,
     /// Kdy se smí sdílet. Bez omezení se neukládá, aby soubor přečetla i starší verze.
     #[serde(default, skip_serializing_if = "Schedule::is_any_time")]
     pub schedule: Schedule,
@@ -170,6 +174,7 @@ impl HostSettings {
             model: None,
             pause: None,
             share_on_battery: false,
+            owner_first: false,
             schedule: Schedule::default(),
             devices: BTreeMap::new(),
             invites: Vec::new(),
@@ -529,6 +534,15 @@ impl StoredHost {
         self.host.status()
     }
 
+    /// Viz [`Host::finish`].
+    pub fn finish(&self, longest: Duration) -> impl Future<Output = ()> + use<> {
+        self.host.finish(longest)
+    }
+
+    pub fn reopen(&self) {
+        self.host.reopen();
+    }
+
     pub async fn shutdown(self) -> Result<()> {
         self.keeper.abort();
         let shared = self.host.shared.clone();
@@ -550,6 +564,7 @@ impl Shared {
                 let waiting = waiting.collect();
                 self.waiting.send_if_modified(|known| replace(known, waiting));
                 self.choose_model(settings.model.clone());
+                self.set_owner_first(settings.owner_first);
                 self.set_paused(settings.paused(on_battery()));
                 self.set_devices(policies(settings));
                 None

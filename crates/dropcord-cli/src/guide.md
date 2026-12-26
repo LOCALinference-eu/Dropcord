@@ -117,9 +117,10 @@ It connects, waits for the model, runs the command with `OPENAI_BASE_URL` and `O
 
 - `relay_slowed` in `dropcord status --json`: the relay slows this computer (`who` is `null`) or somebody else down, because of a lot of data in 24 hours (`cause` is `address`) or because it used up its month (`server`). It passes by itself. If it happens often, offer the owner a relay of their own: https://dropcord.localinference.eu/self-hosted-relay/
 - `update` in `dropcord status --json`: `null`, or a newer `version` with `notes` that say what is new. Tell the owner, and if `safety` is `true`, say that it fixes a security problem. Dropcord never updates itself. If the owner agrees, replace the program with the new one and restart it. The settings, devices and links stay.
+- `dropcord updates --notes`: what is new in this version and in the previous ones.
 - `dropcord updates --check false`: never ask the website about new versions.
 
-Changes made with `setup`, except `--model`, `--share-on-battery`, `--share-hours` and `--share-days`, need a restart of `serve`.
+Changes made with `setup`, except `--model`, `--share-on-battery`, `--owner-first`, `--share-hours` and `--share-days`, need a restart of `serve`.
 
 ## Change the relay
 

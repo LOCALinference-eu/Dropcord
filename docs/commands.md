@@ -38,11 +38,12 @@ Saves the settings and prints them. It changes only what you enter.
 | `--model <name>` | model to share if the engine does not report it, an empty value clears it |
 | `--parallel <number>` | requests the engine handles at once, 4 by default |
 | `--share-on-battery true` | share on battery too |
+| `--owner-first true` | [your own use goes first](sharing.md#your-own-use-first), others wait |
 | `--share-hours <from-to>` | share only at [this time of day](sharing.md#share-only-at-certain-times), for example `18:00-08:00`, an empty value means all day |
 | `--share-days <days>` | share only on these days, for example `mon,tue`, an empty value means every day |
 | `--name <name>` | name of this computer shown to others |
 
-`--model`, `--share-on-battery`, `--share-hours` and `--share-days` apply right away, the rest after a restart of `serve`. The variables `RELAY_TOKEN` and `ENGINE_API_KEY` set the token of a private relay and the key of the engine.
+`--model`, `--share-on-battery`, `--owner-first`, `--share-hours` and `--share-days` apply right away, the rest after a restart of `serve`. The variables `RELAY_TOKEN` and `ENGINE_API_KEY` set the token of a private relay and the key of the engine.
 
 ### dropcord serve
 
@@ -163,12 +164,13 @@ Shows requests, input and output tokens by model and device or provider. `--days
 
 ### dropcord updates
 
-Says whether there is a newer version than yours. Nothing is downloaded or installed.
+Says whether there is a newer version than yours. Nothing is downloaded or installed, [one-click updates](files.md#updating) are only in the window.
 
 | Option | Meaning |
 |---|---|
 | `--check false` | never [ask our website](network.md#new-versions), also in the window |
 | `--check true` | ask again, this is the default |
+| `--notes` | also print what is new in this version and in the previous ones, in `--json` as `releases` |
 
 `dropcord serve` prints the same line after it starts and then once a day. In `--json`, `update` has the `version`, the address of the `notes` that say what is new, and `safety`, which is `true` when the new version fixes a security problem in yours.
 

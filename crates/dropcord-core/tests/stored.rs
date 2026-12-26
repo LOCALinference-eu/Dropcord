@@ -624,3 +624,54 @@ async fn access_ends_by_itself_and_can_be_extended() {
     tokio::time::sleep(Duration::from_millis(1500)).await;
     assert_eq!(chat(addr, "maly").await.status, 200);
 }
+
+#[tokio::test]
+async fn others_wait_while_the_owner_uses_the_model() {
+    let setup = Setup::new().await;
+    let change = |owner_first| {
+        setup.store.update(|settings| {
+            settings.owner_first = owner_first;
+            Ok(())
+        })
+    };
+    let own = |running| *setup.engine.own.lock().unwrap() = running;
+    change(true).unwrap();
+    let _host = setup.host().await;
+    let mut policy = everything();
+    policy.max_concurrent = 4;
+    let invite = setup.invite("petr", policy);
+    setup.pair(&invite).await.unwrap();
+    let client = setup.connect("Hostitel").await;
+    let addr = client.local_addr();
+    let ask = || tokio::spawn(async move { chat(addr, "maly").await.status });
+    let waits = async |asked: &mut tokio::task::JoinHandle<u16>| {
+        tokio::time::timeout(Duration::from_millis(1500), asked).await.is_err()
+    };
+
+    // Engine, který nehlásí, co dělá, nikoho nezdrží.
+    assert_eq!(ask().await.unwrap(), 200);
+    // Požadavky zařízení se za vlastní práci poskytovatele nepovažují.
+    own(Some(0));
+    let running = open(addr, "nekonecny").await;
+    assert!(!waits(&mut ask()).await);
+    drop(running);
+
+    own(Some(1));
+    let before = setup.engine.count();
+    let mut waiting = ask();
+    assert!(waits(&mut waiting).await);
+    assert_eq!(setup.engine.count(), before);
+    // Krátká přestávka mezi dvěma požadavky poskytovatele ještě nikoho nepustí.
+    own(Some(0));
+    assert!(waits(&mut waiting).await);
+    let done = tokio::time::timeout(Duration::from_secs(6), waiting).await;
+    assert_eq!(done.expect("fronta se nepohnula").unwrap(), 200);
+
+    // Vypnutí platí hned i pro toho, kdo už čeká.
+    own(Some(1));
+    let mut waiting = ask();
+    assert!(waits(&mut waiting).await);
+    change(false).unwrap();
+    let done = tokio::time::timeout(Duration::from_secs(4), waiting).await;
+    assert_eq!(done.expect("vypnutí se neprojevilo").unwrap(), 200);
+}

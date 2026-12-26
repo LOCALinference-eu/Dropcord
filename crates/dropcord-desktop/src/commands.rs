@@ -4,15 +4,17 @@ use std::{collections::BTreeMap, net::SocketAddr, time::Duration};
 
 use dropcord_core::{
     Agent, AgentSettings, Device, Engine, EngineModel, Error, HostSettings, Invite, Models,
-    NetworkOptions, OWN_RELAY, Policy, RELAY_HOSTING, Relay, RelayLoad, Schedule, offered_relays,
-    report_address,
+    NetworkOptions, OWN_RELAY, Policy, RELAY_HOSTING, Relay, RelayLoad, Release, Schedule,
+    changelog, offered_relays, report_address,
 };
 use serde::{Deserialize, Serialize};
 use tauri::State;
-use tauri_plugin_autostart::ManagerExt;
 use tokio::task::JoinSet;
 
-use crate::app::{App, Snapshot, UsageView};
+use crate::{
+    app::{App, Snapshot, UsageView},
+    startup, update,
+};
 
 type Answer<T = ()> = Result<T, String>;
 
@@ -134,8 +136,13 @@ pub struct HostForm {
 
 /// Uloží nastavení hostitele a znovu ho spustí. O změně relaye se dosavadní zařízení dozví sama.
 #[tauri::command]
-pub async fn save_host(core: State<'_, &'static App>, form: HostForm) -> Answer {
+pub async fn save_host(
+    app: tauri::AppHandle,
+    core: State<'_, &'static App>,
+    form: HostForm,
+) -> Answer {
     let relay = Relay::new(form.relay.trim()).map_err(text)?;
+    let is_first_use = startup::is_first_use(&core.host, &core.clients);
     let saved = core.host.update_or_create(|saved| {
         let settings = saved.get_or_insert_with(|| {
             HostSettings::new(form.name.clone(), relay.clone(), form.engine)
@@ -159,6 +166,9 @@ pub async fn save_host(core: State<'_, &'static App>, form: HostForm) -> Answer 
         Ok(())
     });
     saved.map_err(text)?;
+    if is_first_use {
+        startup::turn_on_once(&app);
+    }
     core.restart_host().await;
     Ok(())
 }
@@ -193,6 +203,21 @@ pub async fn share_on_battery(core: State<'_, &'static App>, allowed: bool) -> A
         settings.share_on_battery = allowed;
         Ok(())
     })
+}
+
+#[tauri::command]
+pub async fn owner_first(core: State<'_, &'static App>, enabled: bool) -> Answer {
+    change(&core, |settings| {
+        settings.owner_first = enabled;
+        Ok(())
+    })
+}
+
+/// Zda engine hlásí, co právě dělá. Bez toho se přednost vlastních požadavků nepozná.
+#[tauri::command]
+pub async fn engine_reports_activity(core: State<'_, &'static App>) -> Answer<bool> {
+    let settings = core.host.load().map_err(text)?.ok_or("sharing is not set up yet")?;
+    Ok(settings.engine().running().await.is_some())
 }
 
 /// Kdy se smí sdílet. Časy jako `18:00-08:00` a dny jako `mon,tue`, prázdné neomezují.
@@ -319,10 +344,18 @@ pub fn read_link(link: String) -> Answer<LinkPreview> {
 }
 
 #[tauri::command]
-pub async fn connect(core: State<'_, &'static App>, link: String) -> Answer<String> {
+pub async fn connect(
+    app: tauri::AppHandle,
+    core: State<'_, &'static App>,
+    link: String,
+) -> Answer<String> {
     let invite: Invite = link.trim().parse().map_err(text)?;
+    let is_first_use = startup::is_first_use(&core.host, &core.clients);
     let options = NetworkOptions::default();
     let name = core.clients.pair(&invite, None, None, &options).await.map_err(text)?;
+    if is_first_use {
+        startup::turn_on_once(&app);
+    }
     core.start_missing().await;
     core.changed.notify_one();
     Ok(name)
@@ -411,6 +444,26 @@ pub async fn set_notices(core: State<'_, &'static App>, enabled: bool) -> Answer
     Ok(())
 }
 
+/// Stáhne a nainstaluje novou verzi. Průběh i neúspěch ukazuje stav.
+#[tauri::command]
+pub fn install_update(app: tauri::AppHandle, core: State<'_, &'static App>) {
+    tauri::async_runtime::spawn(update::install(app, *core));
+}
+
+/// Novinky všech verzí až po tuto.
+#[tauri::command]
+pub fn whats_new() -> Vec<Release> {
+    let mut releases = changelog();
+    let current = releases.iter().position(|r| r.version == env!("CARGO_PKG_VERSION"));
+    releases.drain(..current.unwrap_or(0));
+    releases
+}
+
+#[tauri::command]
+pub async fn close_news(core: State<'_, &'static App>) -> Answer {
+    core.close_news().map_err(text)
+}
+
 /// Návod na webu, jak si postavit vlastní relay.
 #[tauri::command]
 pub fn open_own_relay() -> Answer {
@@ -433,13 +486,12 @@ pub fn open_partner(id: Option<String>) -> Answer {
 
 #[tauri::command]
 pub fn autostart(app: tauri::AppHandle) -> bool {
-    app.autolaunch().is_enabled().unwrap_or(false)
+    startup::is_enabled(&app)
 }
 
 #[tauri::command]
 pub fn set_autostart(app: tauri::AppHandle, enabled: bool) -> Answer {
-    let launch = app.autolaunch();
-    if enabled { launch.enable() } else { launch.disable() }.map_err(text)
+    startup::set(&app, enabled)
 }
 
 #[cfg(test)]

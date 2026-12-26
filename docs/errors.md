@@ -30,9 +30,9 @@ Errors have the same shape as those from OpenAI and Anthropic, so apps can show 
 | 503 | `model_not_loaded` | the provider has no model loaded right now | wait until they load one |
 | 503 | `model_not_loaded` | the provider has not chosen a model to share yet | they have to choose the model in Dropcord |
 | 503 | `model_not_loaded` | the provider does not have the model … loaded right now | use `auto` |
-| 503 | `sharing_paused` | the provider paused sharing, try again later | they need the model, are on battery or share only at certain times |
+| 503 | `sharing_paused` | the provider paused sharing, try again later | they need the model, are on battery, share only at certain times or are just updating Dropcord |
 | 503 | `no_provider_available` | no provider can answer right now (…) | with [automatic switching](providers.md#automatic-switching), nobody in the order could answer. The brackets say why for each of them |
-| 503 | `queue_timeout` | the engine is busy, try again later | too many people use it at once |
+| 503 | `queue_timeout` | the engine is busy, try again later | too many people use it at once, or the provider [uses the model alone](sharing.md#your-own-use-first) |
 
 Codes `context_length_exceeded` and `engine_error` stand for an error of the provider's engine. They keep its status, so it can also be a different one than in the table. The original text stays on the provider's computer, because it could describe that computer.
 

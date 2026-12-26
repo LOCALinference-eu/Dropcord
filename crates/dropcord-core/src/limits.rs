@@ -2,7 +2,10 @@
 
 use std::{
     collections::{BTreeSet, HashMap, VecDeque},
-    sync::{Arc, Mutex, MutexGuard},
+    sync::{
+        Arc, Mutex, MutexGuard,
+        atomic::{AtomicBool, Ordering},
+    },
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
@@ -155,6 +158,8 @@ pub(crate) struct Limiter {
     /// Zůstává i po odebrání zařízení, aby se limit nedal vynulovat novým povolením.
     counters: Mutex<HashMap<EndpointId, Counter>>,
     history: Mutex<History>,
+    /// Program se chystá skončit: co běží, doběhne, ale nic nového se nepřijme.
+    closing: AtomicBool,
 }
 
 impl Limiter {
@@ -164,7 +169,8 @@ impl Limiter {
             .into_iter()
             .map(|(device, usage)| (device, Counter { day: today(), usage, ..Counter::default() }));
         let counters = Mutex::new(restored.collect());
-        let limiter = Self { status, counters, history: Mutex::new(history) };
+        let limiter =
+            Self { status, counters, history: Mutex::new(history), closing: AtomicBool::default() };
         for (device, counter) in limiter.counters().iter() {
             limiter.publish(*device, counter);
         }
@@ -181,13 +187,17 @@ impl Limiter {
         if device.policy.has_ended() {
             return Err(Refusal::ended());
         }
-        if status.paused.is_some() {
+        if status.paused.is_some() || self.closing.load(Ordering::Relaxed) {
             return Err(Refusal::sharing_paused());
         }
         if device.policy.paused {
             return Err(Refusal::paused());
         }
         Ok(device.policy.clone())
+    }
+
+    pub(crate) fn set_closing(&self, closing: bool) {
+        self.closing.store(closing, Ordering::Relaxed);
     }
 
     /// Co zařízení smí a kolik dnes spotřebovalo. Odpovídá i pozastavenému.

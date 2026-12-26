@@ -7,6 +7,7 @@ ManifestDPIAware true
 !include MUI2.nsh
 !include WinVer.nsh
 !include LogicLib.nsh
+!include FileFunc.nsh
 
 !define UNINSTALL "Software\Microsoft\Windows\CurrentVersion\Uninstall\Dropcord"
 !define WEBVIEW "Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
@@ -35,6 +36,9 @@ VIAddVersionKey LegalCopyright "MIT License"
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "English"
 
+; Aktualizaci spouští sama aplikace: `/S /UPDATE`. Po ní se má zase otevřít, i když se nepovedla.
+Var IsUpdate
+
 ; Počká, až půjde soubor přepsat. Windows ho po ukončení programu ještě chvíli drží.
 !macro WaitFor FILE HINT
   ${If} ${FileExists} "$INSTDIR\${FILE}"
@@ -51,6 +55,9 @@ VIAddVersionKey LegalCopyright "MIT License"
     ${LoopUntil} $0 > 60
     ${If} $0 > 60
       MessageBox MB_OK|MB_ICONEXCLAMATION "${HINT}" /SD IDOK
+      ${If} $IsUpdate == 1
+        Exec '"$INSTDIR\dropcord-desktop.exe"'
+      ${EndIf}
       SetErrorLevel 2
       Abort "${HINT}"
     ${EndIf}
@@ -68,6 +75,12 @@ VIAddVersionKey LegalCopyright "MIT License"
 !macroend
 
 Function .onInit
+  ${GetParameters} $0
+  ClearErrors
+  ${GetOptions} $0 "/UPDATE" $1
+  ${IfNot} ${Errors}
+    StrCpy $IsUpdate 1
+  ${EndIf}
   ${IfNot} ${AtLeastWin10}
     MessageBox MB_OK|MB_ICONSTOP "Dropcord needs Windows 10 or newer." /SD IDOK
     Abort
@@ -108,6 +121,9 @@ Section
   ${If} $0 == ""
     MessageBox MB_YESNO|MB_ICONINFORMATION "Dropcord also needs Microsoft Edge WebView2, which is missing on this computer. Open the Microsoft page where you can download it?" /SD IDNO IDNO +2
     ExecShell open "https://developer.microsoft.com/microsoft-edge/webview2/"
+  ${EndIf}
+  ${If} $IsUpdate == 1
+    Exec '"$INSTDIR\dropcord-desktop.exe"'
   ${EndIf}
 SectionEnd
 

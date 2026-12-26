@@ -15,8 +15,10 @@ Use another folder with `--data-dir` or the variable `DROPCORD_DATA_DIR`.
 | `host.json` | settings of sharing, engine key, relay token, devices and their limits | yes |
 | `host.key` | identity of this computer as a provider | yes |
 | `client.json` | providers you use, your keys for them, relay tokens, the order for automatic switching | yes |
-| `app.json` | whether to [check for new versions](network.md#new-versions), created when you change it | no |
-| `notices.json` | whether to notify you about [a slow relay](network.md#when-a-relay-slows-down) and when it did, created when needed | no |
+| `app.json` | whether to [check for new versions](network.md#new-versions) and the version whose news you have seen | no |
+| `update` | folder with a downloaded update, deleted at the next start | no |
+| `notices.json` | whether to show [notifications](sharing.md#notifications) and when it last did, including names of devices that reached their limit | no |
+| `autostart-decided` | empty, says that **Start when I sign in** was already turned on or off once | no |
 | `shared.json` | tokens used by your devices, 90 days | no |
 | `used.json` | tokens you used from others, 90 days | no |
 | `status.json` | current state for `dropcord status` | no |
@@ -70,7 +72,20 @@ If Windows says that **Smart App Control** blocked the program, there is no butt
 
 ## Updating
 
-Run the new installer over the old version. Your settings, devices and links stay. Dropcord tells you about [a new version](network.md#new-versions), but it does not install it by itself.
+When there is [a new version](network.md#new-versions), the window shows it at the top. Your settings, devices and links stay.
+
+**With one click**, from version 0.2.0 on. **Update now**:
+
+1. downloads the list of files from our website and checks its signature. The app accepts only a list signed with our key,
+2. downloads the file for your system from GitHub and compares its size and SHA-256 with the signed list,
+3. waits for answers in progress, 3 minutes at most. New requests get [`sharing_paused`](errors.md#errors-in-your-app) meanwhile,
+4. installs the new version and opens it. On Linux your system asks for the administrator password, before step 3.
+
+If you use a model from someone else, your apps lose the connection for the moment when Dropcord restarts. If anything fails, the previous version stays and the window says what happened.
+
+**By hand**, run the new installer over the old version. You need this for the update from 0.1.0, for the ZIP version for Windows and for the command on a server. The button is also missing if you use another data folder or if `pkexec` is missing on Linux.
+
+After an update the window shows **what is new**, including the versions you skipped. All of it is in Settings under **What is new**, or in `dropcord updates --notes`.
 
 ## Uninstalling
 

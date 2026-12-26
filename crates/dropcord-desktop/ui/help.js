@@ -104,23 +104,30 @@ export const HELP = {
     ["What happens", "With this on, everything goes through the relay. Others do not see your address, the relay still does. Answers may be slower."],
   ]],
   autostart: ["Start when I sign in", [
-    ["What happens", "After you restart the computer and sign in, sharing starts by itself without opening a window."],
-    ["If it is off", "You need to open Dropcord after each restart. Until then nobody can use your model."],
+    ["What happens", "After you restart the computer and sign in, Dropcord starts by itself without opening a window. Sharing and your connections continue."],
+    ["Who turns it on", "Dropcord does it once, when you first share or add a model, so that a restart does not cut anybody off. If you turn it off, it stays off."],
+    ["If it is off", "You need to open Dropcord after each restart. Until then nobody can use your model and you cannot use the models of others."],
   ]],
   battery: ["Share while on battery", [
     ["Why it is off", "Running a model drains the battery quickly."],
     ["What happens", "When you unplug, answers in progress finish and new requests get a message to try again later. Sharing resumes when you plug in."],
   ]],
+  owner_first: ["My own use goes first", [
+    ["What it is for", "You run the model and want it fast for yourself. While it works for you on this computer, requests from others wait in a queue."],
+    ["What others notice", "Their answers start later. After 5 minutes of waiting they are told that the model is busy."],
+    ["When you stop", "The others continue about 3 seconds after your last request. Answers that already started are not interrupted."],
+    ["Which engines", "The engine must report what it is doing. Basalt does. With an engine that does not, nobody waits."],
+  ]],
   updates: ["Check for new versions", [
     ["What happens", "After it starts and then once a day, Dropcord asks our website for the number of the newest version. It sends nothing about you, but the website sees your IP address, like with any visit."],
-    ["When there is a new one", "You see it at the top of this window. Nothing is downloaded or installed by itself."],
+    ["When there is a new one", "You see it at the top of this window. Update now downloads it from GitHub, checks our signature, lets answers in progress finish and starts the new version. Nothing is downloaded or installed until you click. If the button is missing, download the new version from our website."],
     ["If it is off", "Dropcord never asks. Then look at our website from time to time, a new version may fix a security problem."],
   ]],
 
   notices: ["Notifications", [
-    ["What happens", "The system shows a short message when a relay server slows you or the other side down. Click it to open this window."],
-    ["How often", "Once a day for each server at most. The icon near the clock has an orange dot for as long as it lasts."],
-    ["If it is off", "You still see it in this window and on the icon."],
+    ["What happens", "The system shows a short message when a new device connects, when a device uses up its tokens for today, when sharing pauses on battery, and when a relay server slows you or the other side down. Click it to open this window."],
+    ["How often", "Once a day about the same thing at most, and not while you are looking at this window. When a relay server is slow, the icon near the clock has an orange dot for as long as it lasts."],
+    ["If it is off", "You still see everything in this window."],
   ]],
   schedule: ["Share only at certain times", [
     ["What happens", "At the start sharing turns on by itself. At the end, answers in progress finish and new requests get a message to try again later."],

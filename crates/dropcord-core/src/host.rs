@@ -188,6 +188,21 @@ impl Host {
         self.shared.revoke(device);
     }
 
+    /// Přestane přijímat požadavky a nejvýš `longest` počká, až doběhnou ty rozpracované.
+    /// Zařízení se dozví totéž co při pozastavení. Zpět to vezme [`Host::reopen`].
+    pub fn finish(&self, longest: Duration) -> impl Future<Output = ()> + use<> {
+        self.shared.gateway.limiter.set_closing(true);
+        let mut status = self.status();
+        async move {
+            let idle = |status: &HostStatus| status.devices.values().all(|d| d.active == 0);
+            let _ = timeout(longest, status.wait_for(idle)).await;
+        }
+    }
+
+    pub fn reopen(&self) {
+        self.shared.gateway.limiter.set_closing(false);
+    }
+
     pub async fn shutdown(self) {
         let closing: JoinSet<()> = self
             .endpoints
@@ -274,6 +289,10 @@ impl Shared {
 
     pub(crate) fn choose_model(&self, model: Option<String>) {
         self.gateway.choose_model(model);
+    }
+
+    pub(crate) fn set_owner_first(&self, owner_first: bool) {
+        self.gateway.set_owner_first(owner_first);
     }
 
     pub(crate) fn set_paused(&self, paused: Option<Paused>) {

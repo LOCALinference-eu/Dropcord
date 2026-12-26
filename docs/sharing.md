@@ -15,8 +15,9 @@
 | Hide my IP address | off | when sharing starts again |
 | Share while on battery | off | right away |
 | Share only at certain times | off, so any time | right away |
-| [Show notifications](network.md#when-a-relay-slows-down) when a relay slows down | on | right away |
-| Start when I sign in | off | at the next sign-in |
+| [My own use goes first](#your-own-use-first) | off | right away |
+| [Show notifications](#notifications) | on | right away |
+| [Start when I sign in](#when-sharing-runs) | on after you first share or add a model, off in version 0.1.0 | at the next sign-in |
 | [Check for new versions](network.md#new-versions) | on | right away |
 
 The window restarts sharing for you when you save. On the command line restart `dropcord serve`.
@@ -74,7 +75,29 @@ dropcord devices set "Anna's laptop" --ends never
 
 The setting **Requests at once from everyone** says how many requests your engine gets at the same time. The others wait in the order they came, for up to 5 minutes. After that they get [`queue_timeout`](errors.md#errors-in-your-app).
 
-If your engine has its own setting for parallel requests, use the same number. Your own apps talk to the engine directly, so Dropcord does not see them and cannot give them priority. When you need the model for yourself, pause sharing.
+If your engine has its own setting for parallel requests, use the same number. 
+## Your own use first
+
+Your own apps talk to the engine directly, so Dropcord does not see their requests. With **My own use goes first** in Settings, or `dropcord setup --owner-first true`, it asks the engine before each request from others whether it works on something that did not come from Dropcord. While it does, the request waits.
+
+- They continue when the engine has done nothing for you for 3 seconds. A coding agent makes short breaks between requests, and those do not let the others in.
+- The wait counts into the 5 minutes of the queue. After that they get [`queue_timeout`](errors.md#errors-in-your-app).
+- Answers that already started are not interrupted.
+- The first request of yours after a longer break may meet an answer that is already running.
+- **The engine must report what it is doing.** Basalt does, at `/v1/status`. Dropcord also understands `/slots` of llama.cpp, which we have not tried yet. With other engines the setting has no effect, and Dropcord says so.
+
+If you do not want to share at all for a while, [pause sharing](#pausing) instead.
+
+## Notifications
+
+The system shows a short message when
+
+- a new device used its invite link,
+- a device used up its tokens for today,
+- sharing paused because the computer runs on battery,
+- [a relay server is slow](network.md#when-a-relay-slows-down).
+
+You get the same message at most once a day, and none about devices and battery while you are looking at the window. Click a message to open Dropcord. To turn them all off, clear **Show notifications** in Settings. Only the app with a window shows them.
 
 ## Pausing
 
@@ -115,4 +138,4 @@ dropcord setup --share-hours 18:00-08:00 --share-days mon,tue,wed,thu,fri
 
 - Closing the window does not stop it. To open it again, start Dropcord again or use its icon near the clock, if your system shows one. **Quit and disconnect** in Settings or in the menu of the icon ends it.
 - When the computer sleeps, sharing sleeps too. Set Windows not to sleep if others depend on it.
-- After a restart it runs again only with **Start when I sign in** turned on, and after you sign in. On a server, run it as [a service](commands.md#dropcord-serve).
+- After a restart it runs again when you sign in, if **Start when I sign in** is on. The window turns it on once, when you first share or add a model. If you turn it off, it stays off. Version 0.1.0 does not turn it on by itself, and an update from it changes nothing, so check it in Settings. On a server, run it as [a service](commands.md#dropcord-serve).

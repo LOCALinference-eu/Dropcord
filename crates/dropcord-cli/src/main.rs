@@ -7,12 +7,12 @@ use std::{
 use anyhow::{Context, Result, bail};
 use clap::{Args, Parser, Subcommand};
 use dropcord_core::{
-    Agent, AgentSettings, Allowance, Backup, BackupStatus, Client, ClientStatus, ClientStore,
-    Device, DeviceStatus, EndpointId, Engine, EngineModel, History, HostLink, HostSettings,
-    HostStore, Invite, Live, Models, NetworkOptions, OWN_RELAY, Offer, Paused, Policy,
-    RELAY_HOSTING, Relay, RelayState, Route, SavedBackup, SavedHost, Slowdown, Spending, Update,
-    Updates, Usage, computer_name, end_text, local_offer, offered_relays, on_battery,
-    read_certificates,
+    Agent, AgentSettings, Allowance, Backup, BackupStatus, Change, Client, ClientStatus,
+    ClientStore, Device, DeviceStatus, EndpointId, Engine, EngineModel, History, HostLink,
+    HostSettings, HostStore, Invite, Live, Models, NetworkOptions, OWN_RELAY, Offer, Paused,
+    Policy, RELAY_HOSTING, Relay, RelayState, Release, Route, SavedBackup, SavedHost, Slowdown,
+    Spending, Update, Updates, Usage, changelog, computer_name, end_text, local_offer,
+    offered_relays, on_battery, read_certificates,
 };
 use serde_json::{Value, json};
 use tokio::sync::watch;
@@ -68,6 +68,9 @@ enum Command {
         /// Ask the website once a day. On by default.
         #[arg(long, value_name = "true|false")]
         check: Option<bool>,
+        /// Also print what is new in this version and in the previous ones.
+        #[arg(long)]
+        notes: bool,
     },
     /// Print instructions for an AI agent that sets up and manages sharing.
     Guide,
@@ -199,6 +202,11 @@ struct SetupArgs {
     /// Share while on battery. Off by default. Applies immediately.
     #[arg(long, value_name = "true|false")]
     share_on_battery: Option<bool>,
+    /// Let your own use of the model go first: requests from others wait while the engine works
+    /// for you. Needs an engine that reports what it is doing. Off by default. Applies
+    /// immediately.
+    #[arg(long, value_name = "true|false")]
+    owner_first: Option<bool>,
     /// Share only at this time of day, by the clock of this computer, for example 18:00-08:00.
     /// Applies immediately. An empty value means all day.
     #[arg(long, value_name = "FROM-TO")]
@@ -399,7 +407,7 @@ async fn run(cli: Cli) -> Result<Report> {
             shown?;
             show_update(update.as_ref(), out);
         }
-        Command::Updates { check } => {
+        Command::Updates { check, notes } => {
             if let Some(check) = check {
                 updates.set_enabled(check)?;
             }
@@ -412,6 +420,9 @@ async fn run(cli: Cli) -> Result<Report> {
             show_update(update.as_ref(), out);
             if enabled && update.is_none() {
                 out.line("no newer version found");
+            }
+            if notes {
+                show_notes(out);
             }
         }
         Command::Setup(args) => setup(&host, args, out).await?,
@@ -711,6 +722,21 @@ fn show_update(update: Option<&Update>, out: &mut Report) {
     }
 }
 
+/// Novinky po tuto verzi, nejnovější první.
+fn show_notes(out: &mut Report) {
+    let mut releases = changelog();
+    let current = releases.iter().position(|r| r.version == env!("CARGO_PKG_VERSION"));
+    releases.drain(..current.unwrap_or(0));
+    for Release { version, date, changes } in &releases {
+        out.line(String::new());
+        out.line(date.map_or(format!("{version}:"), |date| format!("{version}, {date}:")));
+        for Change { title, text } in changes {
+            out.line(title.map_or(format!("- {text}"), |title| format!("- {title}. {text}")));
+        }
+    }
+    out.set("releases", releases);
+}
+
 fn update_text(Update { version, notes, safety }: &Update) -> String {
     match safety {
         true => format!(
@@ -877,6 +903,7 @@ async fn setup(store: &HostStore, mut args: SetupArgs, out: &mut Report) -> Resu
             settings.engine_key = Some(key).filter(|key| !key.is_empty());
         }
         settings.share_on_battery = args.share_on_battery.unwrap_or(settings.share_on_battery);
+        settings.owner_first = args.owner_first.unwrap_or(settings.owner_first);
         if let Some(hours) = args.share_hours {
             settings.schedule.set_hours(&hours)?;
         }
@@ -898,6 +925,7 @@ async fn setup(store: &HostStore, mut args: SetupArgs, out: &mut Report) -> Resu
     });
     out.line(format!("relay only: {}", yes_no(settings.relay_only)));
     out.line(format!("share on battery: {}", yes_no(settings.share_on_battery)));
+    out.line(format!("own use goes first: {}", yes_no(settings.owner_first)));
     out.line(format!("sharing allowed: {}", settings.schedule));
     out.line(format!("engine: {}, {} requests at once", settings.engine, settings.parallel));
     out.set("name", &settings.name);
@@ -907,12 +935,16 @@ async fn setup(store: &HostStore, mut args: SetupArgs, out: &mut Report) -> Resu
     );
     out.set("relay_only", settings.relay_only);
     out.set("share_on_battery", settings.share_on_battery);
+    out.set("owner_first", settings.owner_first);
     out.set("schedule", &settings.schedule);
     out.set("engine", settings.engine);
     out.set("parallel", settings.parallel);
     match settings.engine().models().await {
         Ok(models) => print_models(&models, out),
         Err(err) => out.warn(err.to_string()),
+    }
+    if settings.owner_first && settings.engine().running().await.is_none() {
+        out.warn("the engine does not report what it is doing, so your own use cannot go first");
     }
     show_moving(&settings, out);
     if !has_token && settings.relay.offered().is_none() {
