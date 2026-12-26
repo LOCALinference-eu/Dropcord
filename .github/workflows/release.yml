@@ -98,8 +98,10 @@ jobs:
           if-no-files-found: error
 
   # Každý balíček se nainstaluje, spustí a zase odebere na počítači, pro který je.
+  # GitHub někdy nemá volný Mac. Ostatní balíčky se vyzkouší i tak, vydání ale chce všechno.
   try:
     needs: [windows, linux, mac]
+    if: always()
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     strategy:
