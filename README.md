@@ -93,11 +93,11 @@ Dropcord connects these agents to the shared model by adding one separate file. 
 
 | Agent | Connect it | Use the model |
 |---|---|---|
-| [OpenCode 2](https://dropcord.localinference.eu/opencode-local-llm/) | `dropcord configure opencode` | `/models`, then the model with the name of the provider, for example **flash-next (Tom)** |
+| [OpenCode 2](https://dropcord.localinference.eu/opencode-local-llm/), [OpenChamber](https://openchamber.dev) | `dropcord configure opencode` | `/models`, then the model with the name of the provider, for example **flash-next (Tom)** |
 | [Codex](https://dropcord.localinference.eu/codex-claude-code-local-llm/) | `dropcord configure codex` | `codex --profile dropcord` |
 | [Claude Code](https://dropcord.localinference.eu/codex-claude-code-local-llm/) | `dropcord configure claude` | `claude --settings "<path to the file>"` |
 
-In the window it is one click on **Connect**. The engine has to support the Responses interface for Codex and the Messages interface for Claude Code. Anthropic does not support Claude Code with other models, so an update may break it. More in [Apps and agents](docs/apps.md).
+In the window it is one click on **Connect**. OpenChamber is built on OpenCode, so connect OpenCode and choose the model there. The engine has to support the Responses interface for Codex and the Messages interface for Claude Code. Anthropic does not support Claude Code with other models, so an update may break it. More in [Apps and agents](docs/apps.md).
 
 ## Any app with an OpenAI-compatible API
 

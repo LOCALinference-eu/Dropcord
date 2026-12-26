@@ -6,7 +6,7 @@ Every app talks to an address on its own computer, usually `http://127.0.0.1:114
 
 | Agent | File Dropcord adds | How you use the model |
 |---|---|---|
-| OpenCode 2 | `plugins/dropcord.js` | `/models`, then the model with the name of the provider, for example **flash-next (Tom)** |
+| OpenCode 2, OpenChamber | `plugins/dropcord.js` | `/models`, then the model with the name of the provider, for example **flash-next (Tom)** |
 | Codex | `dropcord.config.toml` | `codex --profile dropcord` |
 | Claude Code | `dropcord.json` | `claude --settings "<path to the file>"` |
 
@@ -29,6 +29,7 @@ The file goes to the settings folder of the agent:
 - **Model:** the real name and in brackets whose it is, for example **flash-next (Tom)**. The provider next to it is **Dropcord**. You can [rename the source](providers.md#renaming) at any time.
 - **In settings and commands:** `dropcord/auto` for the first provider, `dropcord-office/auto` and so on for the next ones. These never change, so the model you chose stays chosen.
 - **Before the first connection** you see **Shared model (Tom)**. During an outage the last known name stays.
+- **OpenChamber**, the app built on OpenCode, needs nothing extra. Connect OpenCode and choose the model in OpenChamber.
 - **Default model:** Dropcord does not change it. To start with the shared model, choose it in `/models` or run `opencode run -m dropcord/auto "<task>"`.
 - **Versions:** OpenCode 2 is required. Version 1 would stop working with the file, so Dropcord refuses to connect it.
 - **If the model is not in the list,** restart OpenCode after connecting.
