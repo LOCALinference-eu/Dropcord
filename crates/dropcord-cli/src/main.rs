@@ -1268,7 +1268,7 @@ async fn connect(
         let name = store.name_at(saved.listen).ok().flatten().unwrap_or_else(|| name.clone());
         let current = store.hosts().ok().and_then(|mut hosts| hosts.remove(&name));
         if let Offer::Model(model) = &status.offer {
-            AgentSettings::keep_current(addr, &name, model.context)?;
+            AgentSettings::keep_current(addr, &name, model)?;
         }
         client_lines(&name, current.as_ref().map_or(&saved.relay, |saved| &saved.relay), status)
     });

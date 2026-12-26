@@ -13,9 +13,10 @@ use std::{
 };
 
 use data_encoding::HEXLOWER;
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::{Error, Result, models::UNKNOWN_CONTEXT};
+use crate::{Error, Result, ServedModel, models::UNKNOWN_CONTEXT};
 
 const MARK: &str = "Created by Dropcord, do not edit. ";
 
@@ -24,6 +25,27 @@ const FIRST: &str = "dropcord";
 
 /// Jak se agentům představí společná adresa víc poskytovatelů.
 pub const SWITCHING: &str = "Automatic switching";
+
+/// Co se o modelu ví naposledy. Agent to ukazuje, i když poskytovatel zrovna není dostupný.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LastModel {
+    /// Skutečný název. Společná adresa ho nemá, pokaždé může odpovědět někdo jiný.
+    pub name: Option<String>,
+    /// Délka kontextu v tokenech.
+    pub context: Option<u64>,
+}
+
+impl From<&ServedModel> for LastModel {
+    fn from(model: &ServedModel) -> Self {
+        Self { name: Some(model.name.clone()), context: model.context }
+    }
+}
+
+impl From<Option<u64>> for LastModel {
+    fn from(context: Option<u64>) -> Self {
+        Self { name: None, context }
+    }
+}
 
 /// Agent, kterého umíme napojit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -77,16 +99,20 @@ impl Agent {
         (id == FIRST || id.strip_prefix(FIRST)?.starts_with('-')).then_some(id)
     }
 
-    fn write(self, id: &str, name: &str, addr: SocketAddr, context: Option<u64>) -> String {
-        let context = context.unwrap_or(UNKNOWN_CONTEXT);
+    fn write(self, id: &str, name: &str, addr: SocketAddr, last: &LastModel) -> String {
+        let context = last.context.unwrap_or(UNKNOWN_CONTEXT);
         let base = format!("http://{addr}/v1");
         let content = match self {
             Self::OpenCode => {
-                // Název určuje poskytovatel, proto se vkládá až nakonec a jako řetězec JSON.
+                // Názvy určuje poskytovatel, proto se vkládají až nakonec, jako JSON a tak, aby
+                // jeden nemohl změnit místo pro druhý.
+                let last = serde_json::to_string(last).expect("jednoduché údaje jdou zapsat");
+                let name = serde_json::Value::from(name).to_string();
                 let file = include_str!("agents/opencode.js")
                     .replace("BASE_URL", &base)
                     .replace("PROVIDER_ID", id)
-                    .replace("\"PROVIDER_NAME\"", &serde_json::Value::from(name).to_string());
+                    .replace("\"LAST_MODEL\"", &last)
+                    .replacen("\"PROVIDER_NAME\"", &name, 1);
                 format!("{addr}\n{file}")
             }
             Self::Codex => {
@@ -111,7 +137,15 @@ impl Agent {
         format!("{}{} {content}", self.header(), checksum(&content))
     }
 
-    /// Délka kontextu zapsaná v souboru. Plugin pro OpenCode ji nemá, čte ji průběžně.
+    /// Co je o modelu zapsané v souboru.
+    fn last(self, content: &str) -> LastModel {
+        if self == Self::OpenCode {
+            let line = content.lines().find_map(|line| line.strip_prefix("const last = "));
+            return line.and_then(|line| serde_json::from_str(line).ok()).unwrap_or_default();
+        }
+        self.context(content).into()
+    }
+
     fn context(self, content: &str) -> Option<u64> {
         let (_, rest) = content.split_once(match self {
             Self::OpenCode => return None,
@@ -217,15 +251,15 @@ impl AgentSettings {
     }
 
     /// Napojí agenta na `addr`, ostatní napojení nechá. `name` je název poskytovatele pro
-    /// člověka, `context` délka kontextu modelu, pokud je známá.
+    /// člověka, `last` jeho model, pokud je známý, nebo aspoň délka kontextu.
     pub fn configure(
         &self,
         addr: SocketAddr,
         name: &str,
-        context: Option<u64>,
+        last: impl Into<LastModel>,
     ) -> Result<Connection> {
         self.check_version()?;
-        self.add(addr, name, context)
+        self.add(addr, name, last)
     }
 
     /// Napojí agenta pod označením `dropcord`, i kdyby pod ním už byl někdo jiný. Pro sandbox,
@@ -234,11 +268,11 @@ impl AgentSettings {
         &self,
         addr: SocketAddr,
         name: &str,
-        context: Option<u64>,
+        last: impl Into<LastModel>,
     ) -> Result<Connection> {
         self.check_version()?;
         self.connections()?;
-        self.save(FIRST.to_owned(), addr, name, context)
+        self.save(FIRST.to_owned(), addr, name, &last.into())
     }
 
     /// Verze 1 by s naším souborem přestala fungovat celá, i s ostatními modely.
@@ -251,7 +285,7 @@ impl AgentSettings {
         Ok(())
     }
 
-    fn add(&self, addr: SocketAddr, name: &str, context: Option<u64>) -> Result<Connection> {
+    fn add(&self, addr: SocketAddr, name: &str, last: impl Into<LastModel>) -> Result<Connection> {
         let existing = self.connections()?;
         let id = match existing.iter().find(|connection| connection.addr == addr) {
             Some(connection) => connection.id.clone(),
@@ -266,7 +300,7 @@ impl AgentSettings {
                 ids.find(free).expect("číslování nekončí")
             }
         };
-        self.save(id, addr, name, context)
+        self.save(id, addr, name, &last.into())
     }
 
     fn save(
@@ -274,35 +308,36 @@ impl AgentSettings {
         id: String,
         addr: SocketAddr,
         name: &str,
-        context: Option<u64>,
+        last: &LastModel,
     ) -> Result<Connection> {
         let file = self.folder().join(self.agent.file(&id));
-        let content = self.agent.write(&id, name, addr, context);
+        let content = self.agent.write(&id, name, addr, last);
         let connection = Connection { agent: self.agent, id, addr, file, content };
         connection.save()?;
         Ok(connection)
     }
 
-    /// Po výměně modelu upraví agentům napojeným na `addr` délku kontextu a název.
-    pub fn keep_current(addr: SocketAddr, name: &str, context: Option<u64>) -> Result<()> {
-        Self::refresh(addr, name, |_| context)
+    /// Po výměně modelu upraví agentům napojeným na `addr` údaje o něm a název poskytovatele.
+    pub fn keep_current(addr: SocketAddr, name: &str, last: impl Into<LastModel>) -> Result<()> {
+        let last = last.into();
+        Self::refresh(addr, name, |_| last.clone())
     }
 
     /// Ukáže agentům nový název poskytovatele. Označení a tím i výběr zůstává.
     pub(crate) fn rename(addr: SocketAddr, name: &str) -> Result<()> {
-        Self::refresh(addr, name, |connection| connection.agent.context(&connection.content))
+        Self::refresh(addr, name, |connection| connection.agent.last(&connection.content))
     }
 
     fn refresh(
         addr: SocketAddr,
         name: &str,
-        context: impl Fn(&Connection) -> Option<u64>,
+        last: impl Fn(&Connection) -> LastModel,
     ) -> Result<()> {
         for settings in Agent::ALL.into_iter().filter_map(Self::find) {
             // Cizí nebo upravený soubor není naše věc.
             for (_, found) in settings.read().unwrap_or_default() {
                 let Some(connection) = found.filter(|found| found.addr == addr) else { continue };
-                let new = settings.agent.write(&connection.id, name, addr, context(&connection));
+                let new = settings.agent.write(&connection.id, name, addr, &last(&connection));
                 if connection.content != new {
                     Connection { content: new, ..connection }.save()?;
                 }
@@ -554,11 +589,23 @@ mod tests {
     #[test]
     fn name_cannot_change_the_plugin() {
         let name = "\"; process.exit() //\\ PROVIDER_ID BASE_URL";
-        let file = Agent::OpenCode.write(FIRST, name, addr(11435), None);
+        let file = Agent::OpenCode.write(FIRST, name, addr(11435), &None.into());
         let line = file.lines().find(|line| line.starts_with("const owner = ")).unwrap();
         let value: String =
             serde_json::from_str(line.strip_prefix("const owner = ").unwrap()).unwrap();
         assert_eq!(value, name);
+    }
+
+    #[test]
+    fn opencode_remembers_the_last_model() {
+        // Názvy od poskytovatele se nesmí navzájem dostat na cizí místo.
+        for name in ["qwen \"4\"", "PROVIDER_NAME", "LAST_MODEL"] {
+            let last = LastModel { name: Some(name.to_owned()), context: Some(1_048_576) };
+            let file = Agent::OpenCode.write(FIRST, "LAST_MODEL", addr(11435), &last);
+            assert!(file.contains("\nconst owner = \"LAST_MODEL\"\n"), "{file}");
+            assert_eq!(Agent::OpenCode.last(&file), last);
+        }
+        assert!(include_str!("agents/opencode.js").contains(&format!("\"{SWITCHING}\"")));
     }
 
     #[test]
@@ -572,9 +619,14 @@ mod tests {
 
     #[test]
     fn claude_code_gets_valid_settings() {
-        let read = |context| -> serde_json::Value {
-            serde_json::from_str(&Agent::ClaudeCode.write(FIRST, "Tom", addr(11435), context))
-                .unwrap()
+        let read = |context: Option<u64>| -> serde_json::Value {
+            serde_json::from_str(&Agent::ClaudeCode.write(
+                FIRST,
+                "Tom",
+                addr(11435),
+                &context.into(),
+            ))
+            .unwrap()
         };
         let env = &read(Some(262_144))["env"];
         // Cestu `/v1` si doplňuje sám.
@@ -587,15 +639,15 @@ mod tests {
     #[test]
     fn source_is_named_and_the_context_can_be_read_back() {
         for agent in [Agent::Codex, Agent::ClaudeCode] {
-            let file = agent.write(FIRST, "Tom \"T\"", addr(11435), Some(262_144));
+            let file = agent.write(FIRST, "Tom \"T\"", addr(11435), &Some(262_144).into());
             assert!(file.contains("\"Dropcord (Tom \\\"T\\\")\""), "{file}");
-            assert_eq!(agent.context(&file), Some(262_144));
+            assert_eq!(agent.last(&file), Some(262_144).into());
         }
     }
 
     #[test]
     fn codex_gets_the_context_length() {
-        let file = Agent::Codex.write(FIRST, "Tom", addr(11435), Some(262_144));
+        let file = Agent::Codex.write(FIRST, "Tom", addr(11435), &Some(262_144).into());
         assert!(file.contains("\nmodel_context_window = 262144\n"), "{file}");
         assert!(file.contains("\nbase_url = \"http://127.0.0.1:11435/v1\"\n"), "{file}");
     }

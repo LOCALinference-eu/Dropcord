@@ -209,7 +209,7 @@ Yes. The app is under the MIT license, and there is no price per token, because 
 
 ## Status
 
-The current version is 0.2.2, see [what is new](CHANGELOG.md). If something does not work, please [open an issue](https://github.com/LOCALinference-eu/Dropcord/issues).
+The current version is 0.2.3, see [what is new](CHANGELOG.md). If something does not work, please [open an issue](https://github.com/LOCALinference-eu/Dropcord/issues).
 
 It runs on Windows 10 or newer, macOS 11 or newer, Ubuntu 22.04 or newer, Debian 12 or newer, Fedora and openSUSE, on Intel, AMD and ARM processors. The command without a window runs on any Linux.
 

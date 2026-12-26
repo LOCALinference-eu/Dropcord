@@ -200,10 +200,11 @@ export const HELP = {
     ["The relay", "Cannot read anything. It sees who connects, when and how much."],
     ["Your computer", "Dropcord gives them no access to it. A coding agent is different: it opens files and runs commands the model asks for, and they control the model. Let the agent ask you before it runs anything."],
   ]],
-  opencode: ["OpenCode", [
-    ["What it is", "An app that writes and edits code with an AI model. It is also a simple way to just chat with the model."],
+  opencode: ["OpenCode / OpenChamber", [
+    ["What it is", "An app that writes and edits code with an AI model. It is also a simple way to just chat with the model. OpenChamber is built on it and uses the same settings, so connecting once is enough for both."],
     ["What Connect does", "It adds one small file to OpenCode with the shared model. Your own settings and other models stay as they are, also those from other people. You need OpenCode 2, older versions do not work."],
     ["How the model looks there", "Its real name, with the person who shares it in brackets, for example flash-next (Tom). To change the name in brackets, choose Rename in the menu at the model."],
+    ["If it says OFFLINE", "The model cannot be used right now, for example because the computer of that person is off. The word disappears by itself, usually within 10 seconds after the model is back."],
     ["When you disconnect", "Only this model is removed. Everything else in OpenCode stays."],
   ]],
   codex: ["Codex", [

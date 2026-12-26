@@ -3,10 +3,10 @@
 use std::{net::SocketAddr, time::Duration};
 
 use http_body_util::{BodyExt, Empty, Limited};
-use hyper::{Method, Request, Response, body::Bytes, header::HOST};
+use hyper::{Method, Request, Response, StatusCode, body::Bytes, header::HOST};
 use hyper_util::rt::TokioIo;
 use iroh::endpoint::Connection;
-use serde_json::Value;
+use serde_json::{Value, json};
 use tokio::{
     io::{AsyncRead, AsyncWrite},
     net::TcpStream,
@@ -15,7 +15,7 @@ use tokio::{
 
 use crate::{
     Allowance, Models, Slowed,
-    gateway::{Answer, LIMITS_PATH, Refusal, USAGE_PATH, full},
+    gateway::{Answer, LIMITS_PATH, Refusal, USAGE_PATH, full, json_answer},
     history::Days,
     models::context,
     pairing::is_deceptive,
@@ -27,6 +27,8 @@ const TIMEOUT: Duration = Duration::from_secs(15);
 /// Místní adresa odpovídá hned, ale na poskytovatele, který není připojený, by se čekalo dlouho.
 const LOCAL_TIMEOUT: Duration = Duration::from_secs(3);
 const MAX_LIST: usize = 1 << 20;
+/// Stav modelu v seznamu, který místo poskytovatele vrátil klient.
+const OFFLINE: &str = "offline";
 
 /// Nabídka poskytovatele.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -107,6 +109,18 @@ pub(crate) fn name_source(models: &mut [Value], source: Option<&str>) {
     }
 }
 
+/// Seznam pro dobu, kdy poskytovatel není dostupný: co měl naposledy, s upozorněním v názvu.
+/// Jinak by aplikace model ze své nabídky vyřadila a nebylo by poznat proč.
+pub(crate) fn offline_list(mut models: Vec<Value>, source: Option<&str>) -> Answer {
+    name_source(&mut models, source);
+    for model in &mut models {
+        let name = text(&model["name"]).or_else(|| text(&model["id"])).unwrap_or_default();
+        model["name"] = format!("OFFLINE {name}").into();
+        model["status"] = json!({"value": OFFLINE});
+    }
+    json_answer(StatusCode::OK, &json!({"object": "list", "data": models}))
+}
+
 /// Text od druhé strany se vypisuje do terminálu, proto bez klamavých znaků.
 pub(crate) fn text(value: &Value) -> Option<String> {
     let text: String = value.as_str()?.chars().filter(|c| !is_deceptive(*c)).take(200).collect();
@@ -118,6 +132,7 @@ fn read_offer(success: bool, body: &Value) -> Offer {
         return text(&body["error"]["message"]).map_or(Offer::Unknown, Offer::Refused);
     }
     match body["data"].as_array().map(|models| models.first()) {
+        Some(Some(model)) if model["status"]["value"] == OFFLINE => Offer::Unknown,
         Some(Some(model)) => ServedModel::read(model).map_or(Offer::Unknown, Offer::Model),
         Some(None) => Offer::Nothing,
         None => Offer::Unknown,
@@ -191,8 +206,6 @@ async fn fetch(stream: impl AsyncRead + AsyncWrite + Unpin, path: &str) -> Optio
 
 #[cfg(test)]
 mod tests {
-    use serde_json::json;
-
     use super::*;
 
     #[test]

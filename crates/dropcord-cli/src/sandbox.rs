@@ -8,7 +8,7 @@ use std::{net::SocketAddr, process::ExitStatus, time::Duration};
 use anyhow::{Context, Result, bail};
 use clap::Args;
 use dropcord_core::{
-    Agent, AgentSettings, Client, ClientStatus, HostLink, Invite, Offer, RelayState,
+    Agent, AgentSettings, Client, ClientStatus, HostLink, Invite, LastModel, Offer, RelayState,
 };
 use tokio::{process::Command, time::timeout};
 
@@ -58,11 +58,12 @@ async fn serve(
     let base = format!("http://{}/v1", client.local_addr());
     let mut status = client.status();
     let ready = status.wait_for(|status| matches!(status.offer, Offer::Model(_)));
-    let (model, context) = match timeout(Duration::from_secs(wait), ready).await {
+    let (model, last) = match timeout(Duration::from_secs(wait), ready).await {
         Ok(Ok(status)) => match &status.offer {
-            Offer::Model(model) => {
-                (format!("{}, name for your apps: {}", model.name, model.id), model.context)
-            }
+            Offer::Model(model) => (
+                format!("{}, name for your apps: {}", model.name, model.id),
+                LastModel::from(model),
+            ),
             _ => unreachable!("čeká se na model"),
         },
         _ => bail!("{} after {wait} seconds", missing(&client.status().borrow())),
@@ -72,7 +73,8 @@ async fn serve(
         let name = agent.name();
         let settings = AgentSettings::expected(agent)
             .with_context(|| format!("cannot find the home folder for {name}"))?;
-        let connection = settings.configure_first(client.local_addr(), &invite.name, context)?;
+        let connection =
+            settings.configure_first(client.local_addr(), &invite.name, last.clone())?;
         match agent {
             Agent::OpenCode => eprintln!("OpenCode can use the model {}", connection.model()),
             _ => eprintln!("{name} uses the model when started with: {}", connection.command()),

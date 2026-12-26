@@ -31,6 +31,8 @@ Everything else returns 404 and never reaches the engine. Dropcord does not tran
 
 Fields the engine does not report are missing. An empty list means no model is loaded.
 
+If the provider is not connected, you get the last known list. The names start with `OFFLINE` and `status.value` is `offline`. Until you have connected at least once since Dropcord started, you get an [error](errors.md) instead.
+
 ## Test it
 
 ```

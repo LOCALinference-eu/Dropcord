@@ -28,7 +28,8 @@ The file goes to the settings folder of the agent:
 
 - **Model:** the real name and in brackets whose it is, for example **flash-next (Tom)**. The provider next to it is **Dropcord**. You can [rename the source](providers.md#renaming) at any time.
 - **In settings and commands:** `dropcord/auto` for the first provider, `dropcord-office/auto` and so on for the next ones. These never change, so the model you chose stays chosen.
-- **Before the first connection** you see **Shared model (Tom)**. During an outage the last known name stays.
+- **OFFLINE before the name**, for example **OFFLINE flash-next (Tom)**, means that the model cannot be used right now: the other computer is off, has no model loaded, or Dropcord is not running on yours. You see the last known model and its context length. The word disappears within about 10 seconds after the model is back.
+- **Before the first connection** you see **OFFLINE Shared model (Tom)**.
 - **OpenChamber**, the app built on OpenCode, needs nothing extra. Connect OpenCode and choose the model in OpenChamber.
 - **Default model:** Dropcord does not change it. To start with the shared model, choose it in `/models` or run `opencode run -m dropcord/auto "<task>"`.
 - **Versions:** OpenCode 2 is required. Version 1 would stop working with the file, so Dropcord refuses to connect it.

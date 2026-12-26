@@ -13,10 +13,10 @@ use std::{
 
 use dropcord_core::{
     Agent, AgentSettings, Allowance, Backup, Client, ClientStatus, ClientStore, Connection, Device,
-    EndpointId, Error, History, HostLink, HostSettings, HostStatus, HostStore, Live, Moving,
-    NetworkOptions, News, Notices, Offer, OfferedRelay, Paused, PendingInvite, Policy, Relay,
-    RelayState, Result, Route, SWITCHING, SavedBackup, SavedHost, Schedule, ServedModel, Slowdown,
-    StoredHost, Update, Updates, Usage, offered_relays, on_battery,
+    EndpointId, Error, History, HostLink, HostSettings, HostStatus, HostStore, LastModel, Live,
+    Moving, NetworkOptions, News, Notices, Offer, OfferedRelay, Paused, PendingInvite, Policy,
+    Relay, RelayState, Result, Route, SWITCHING, SavedBackup, SavedHost, Schedule, ServedModel,
+    Slowdown, StoredHost, Update, Updates, Usage, offered_relays, on_battery,
 };
 use serde::Serialize;
 use tokio::sync::{Mutex, Notify, watch};
@@ -220,7 +220,7 @@ impl App {
                         move || self.clients.name_at(addr).ok()?,
                         client.status(),
                         |status| match &status.offer {
-                            Offer::Model(model) => Some(model.context),
+                            Offer::Model(model) => Some(model.into()),
                             _ => None,
                         },
                     );
@@ -263,7 +263,7 @@ impl App {
                     backup.local_addr(),
                     || Some(SWITCHING.to_owned()),
                     backup.status(),
-                    |status| status.model.as_ref().map(|model| model.context),
+                    |status| status.model.as_ref().map(|model| model.context.into()),
                 );
             }
         }
@@ -282,7 +282,7 @@ impl App {
             None => self.clients.backup()?.and_then(|backup| backup.order.into_iter().next()),
         };
         let context = match first {
-            Some(name) => self.context(&name).await,
+            Some(name) => self.last_model(&name).await.context,
             None => None,
         };
         self.clients.change_backup(order, context)?;
@@ -360,13 +360,13 @@ impl App {
         Some((backup.local_addr(), context))
     }
 
-    /// Délka kontextu modelu od poskytovatele, pokud je připojený a uvádí ji.
-    pub async fn context(&self, name: &str) -> Option<u64> {
+    /// Co se ví o modelu od poskytovatele, prázdné, když není připojený.
+    pub async fn last_model(&self, name: &str) -> LastModel {
         let running = self.running.lock().await;
-        let status = running.clients.get(name)?.status();
-        match &status.borrow().offer {
-            Offer::Model(model) => model.context,
-            _ => None,
+        let status = running.clients.get(name).map(|client| client.status());
+        match status.as_ref().map(|status| status.borrow()).as_deref() {
+            Some(ClientStatus { offer: Offer::Model(model), .. }) => model.into(),
+            _ => LastModel::default(),
         }
     }
 
@@ -833,20 +833,20 @@ impl AgentView {
     }
 }
 
-/// Po výměně modelu upraví agentům napojeným na `addr` délku kontextu a název. Ten se může
-/// za běhu změnit. `context` přečte délku ze stavu, `None` znamená, že model teď není.
+/// Po výměně modelu upraví agentům napojeným na `addr` údaje o něm a název. Ten se může
+/// za běhu změnit. `last` je přečte ze stavu, `None` znamená, že model teď není.
 fn keep_agents_current<T: Send + Sync + 'static>(
     addr: SocketAddr,
     name: impl Fn() -> Option<String> + Send + 'static,
     mut status: watch::Receiver<T>,
-    context: fn(&T) -> Option<Option<u64>>,
+    last: fn(&T) -> Option<LastModel>,
 ) {
     tokio::spawn(async move {
         loop {
-            let known = context(&status.borrow_and_update());
-            if let Some(context) = known {
-                // Nejde-li soubor zapsat, zůstane v něm poslední známá délka.
-                let _ = name().map(|name| AgentSettings::keep_current(addr, &name, context));
+            let known = last(&status.borrow_and_update());
+            if let Some(last) = known {
+                // Nejde-li soubor zapsat, zůstanou v něm poslední známé údaje.
+                let _ = name().map(|name| AgentSettings::keep_current(addr, &name, last));
             }
             if status.changed().await.is_err() {
                 return;

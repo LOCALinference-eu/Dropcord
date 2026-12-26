@@ -98,7 +98,7 @@ async fn link_pairs_one_device_and_the_pairing_lasts() {
 #[tokio::test]
 async fn apps_see_whose_model_it_is_and_a_new_name_at_once() {
     let setup = Setup::new().await;
-    let _host = setup.host().await;
+    let host = setup.host().await;
     setup.pair(&setup.invite("petr", everything())).await.unwrap();
     let client = setup.connect("Hostitel").await;
     let model = async || {
@@ -113,8 +113,17 @@ async fn apps_see_whose_model_it_is_and_a_new_name_at_once() {
     let (name, root) = model().await;
     assert_eq!(name, format!("{root} (Hostitel)"));
     setup.clients.rename("Hostitel", "Práce").unwrap();
-    assert_eq!(model().await, (format!("{root} (Práce)"), root));
+    assert_eq!(model().await, (format!("{root} (Práce)"), root.clone()));
     assert_eq!(chat(client.local_addr(), "maly").await.status, 200);
+
+    // Po výpadku model v nabídce zůstane, je u něj ale vidět proč nejde použít.
+    host.shutdown().await.unwrap();
+    reach(client.status(), "konec spojení", |s| s.offer == Offer::Unknown).await;
+    assert_eq!(model().await, (format!("OFFLINE {root} (Práce)"), root.clone()));
+    assert_eq!(local_offer(client.local_addr()).await.unwrap().0, Offer::Unknown);
+    let _host = setup.host().await;
+    reach(client.status(), "nové spojení", |s| s.offer != Offer::Unknown).await;
+    assert_eq!(model().await, (format!("{root} (Práce)"), root));
 }
 
 #[tokio::test]

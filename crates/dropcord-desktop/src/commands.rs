@@ -388,19 +388,19 @@ pub async fn connect_agent(
     let agent = Agent::ALL.into_iter().find(|known| known.id() == agent).ok_or("unknown app")?;
     let app = AgentSettings::find(agent)
         .ok_or_else(|| format!("{} is not on this computer", agent.name()))?;
-    let (address, name, context) = match name {
+    let (address, name, last) = match name {
         Some(name) => {
             let hosts = core.clients.hosts().map_err(text)?;
             let saved = hosts.get(&name).ok_or("this provider is no longer saved")?;
-            (saved.listen, name.clone(), core.context(&name).await)
+            (saved.listen, name.clone(), core.last_model(&name).await)
         }
         None => {
             let backup = core.backup_address().await.ok_or("automatic switching is off")?;
-            (backup.0, SWITCHING.to_owned(), backup.1)
+            (backup.0, SWITCHING.to_owned(), backup.1.into())
         }
     };
     if connect {
-        app.configure(address, &name, context).map_err(text)?;
+        app.configure(address, &name, last).map_err(text)?;
     } else {
         app.unconfigure(Some(address)).map_err(text)?;
     }

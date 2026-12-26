@@ -1,5 +1,10 @@
 # What is new in Dropcord
 
+## 0.2.3 (2026-12-26)
+
+- **You can see when a model is not available.** OpenCode and other apps that reload the list of models show OFFLINE before its name, for example OFFLINE flash-next (Tom), and take it away when the model is back. OpenCode also remembers the last known model and its context length, so it no longer shows 32K while the other computer is off.
+- **OpenChamber works too.** It is built on OpenCode, so connect OpenCode and choose the model in OpenChamber.
+
 ## 0.2.2 (2026-12-26)
 
 - **The model is listed under its real name with the person who shares it.** In OpenCode you now see for example flash-next (Tom) instead of auto. Other apps that load the list of models get the same name, and Claude Code shows Dropcord (Tom) in its list. The model you chose stays chosen.

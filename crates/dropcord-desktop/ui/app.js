@@ -666,9 +666,9 @@ function appDialog(name) {
       const text = error ? sentence(error)
         : !installed ? "Not found on this computer. If you install it, you can connect it here."
           : !connected ? `Your own ${agent} settings stay unchanged.${id === "claude" ? " Anthropic does not support other models in it, but it works in our tests." : ""}`
-            : id === "opencode" ? `Connected. In OpenCode, type /models and choose ${name === null ? "Automatic switching" : `${source.model?.name ?? "the model"} (${name})`}.`
+            : id === "opencode" ? `Connected. In OpenCode, type /models and choose ${name === null ? "Automatic switching" : `${source.model?.name ?? "the model"} (${name})`}. In OpenChamber, choose it in the list of models.`
               : "Connected. Start it with this command, without it everything works as before.";
-      return h("section", {}, h("div", { class: "head" }, named("h3", agent, id),
+      return h("section", {}, h("div", { class: "head" }, named("h3", id === "opencode" ? "OpenCode / OpenChamber" : agent, id),
         installed && !error && (connected ? button("Disconnect", () => connect(id, false), "", { "aria-label": `Disconnect ${agent}` })
           : button("Connect", () => connect(id, true), "main", { "aria-label": `Connect ${agent}` }))),
       h("p", { class: error ? "bad" : "muted" }, text),

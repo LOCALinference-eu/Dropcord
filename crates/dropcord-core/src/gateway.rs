@@ -664,7 +664,7 @@ impl Refusal {
     }
 }
 
-fn json_answer(status: StatusCode, value: &Value) -> Answer {
+pub(crate) fn json_answer(status: StatusCode, value: &Value) -> Answer {
     let mut answer = Response::new(full(value.to_string().into()));
     *answer.status_mut() = status;
     let json = HeaderValue::from_static("application/json");

@@ -1,7 +1,7 @@
 use std::{
     future::pending,
     net::SocketAddr,
-    sync::{Arc, OnceLock},
+    sync::{Arc, Mutex, OnceLock, PoisonError},
     time::Duration,
 };
 
@@ -10,6 +10,7 @@ use iroh::{
     Endpoint, EndpointAddr, EndpointId, SecretKey,
     endpoint::{Connection, ConnectionError},
 };
+use serde_json::Value;
 use tokio::{
     net::TcpListener,
     runtime::Handle,
@@ -27,12 +28,16 @@ use crate::{
     network::{ALPN, NOT_ALLOWED, follow_ping, follow_relay, follow_route},
     relay::is_local,
     relay_load::follow_slowdown,
-    served::{adapt_list, ask_allowance, ask_usage, follow_offer, is_list, name_source},
+    served::{
+        adapt_list, ask_allowance, ask_usage, follow_offer, is_list, name_source, offline_list,
+    },
 };
 
 const DIAL_TIMEOUT: Duration = Duration::from_secs(10);
 /// Jak dlouho místní požadavek počká na právě navazované spojení.
 pub(crate) const REQUEST_WAIT: Duration = Duration::from_secs(10);
+/// U seznamu modelů kratší, aplikace na něj nečekají dlouho a poslední známý už máme.
+const LIST_WAIT: Duration = Duration::from_millis(1500);
 const USAGE_INTERVAL: Duration = Duration::from_secs(10);
 const RETRY_MIN: Duration = Duration::from_secs(1);
 const RETRY_MAX: Duration = Duration::from_secs(30);
@@ -102,7 +107,12 @@ impl Client {
         let link = watch::Sender::new(None);
         let device = config.key.public();
         let names = config.store.clone().map(|store| (store, device));
-        let requests = Requests { link: link.subscribe(), wake: Arc::new(Notify::new()), names };
+        let requests = Requests {
+            link: link.subscribe(),
+            wake: Arc::new(Notify::new()),
+            names,
+            last: Arc::default(),
+        };
 
         let mut tasks = JoinSet::new();
         let (relay_status, mut current) = (status.clone(), endpoint.subscribe());
@@ -381,21 +391,45 @@ pub(crate) struct Requests {
     wake: Arc<Notify>,
     /// Kde najít název, který poskytovateli dal uživatel. Dočasné připojení ho nemá.
     names: Option<(ClientStore, EndpointId)>,
+    /// Poslední neprázdný seznam modelů od poskytovatele.
+    last: Arc<Mutex<Vec<Value>>>,
 }
 
 impl Requests {
     async fn answer(self, request: Request<Incoming>) -> Result<Answer, Refusal> {
         // Hostitel to kontroluje také, ale webová stránka se nemá dostat ani k němu.
         refuse_browsers(request.headers())?;
-        let is_list = is_list(&request);
-        let names = self.names.clone().filter(|_| is_list);
-        let connection = self.connection().await.ok_or_else(Refusal::unreachable)?;
-        let answer = forward(&connection, request).await?;
-        if !is_list || !answer.status().is_success() {
-            return Ok(answer);
+        if is_list(&request) {
+            return self.list(request).await;
         }
-        let source = names.and_then(|(store, device)| store.name_of(device));
-        adapt_list(answer, |models| name_source(models, source.as_deref())).await
+        let connection = self.connection().await.ok_or_else(Refusal::unreachable)?;
+        forward(&connection, request).await
+    }
+
+    /// Seznam modelů. Není-li poskytovatel dostupný, vrátí poslední známý.
+    async fn list(self, request: Request<Incoming>) -> Result<Answer, Refusal> {
+        let source = || self.names.as_ref().and_then(|(store, device)| store.name_of(*device));
+        let last = || self.last.lock().unwrap_or_else(PoisonError::into_inner);
+        let known = last().clone();
+        let wait = if known.is_empty() { REQUEST_WAIT } else { LIST_WAIT };
+        let connection = timeout(wait, self.clone().connection()).await.ok().flatten();
+        let answer = match connection {
+            Some(connection) => forward(&connection, request).await,
+            None => Err(Refusal::unreachable()),
+        };
+        match answer {
+            Ok(answer) if answer.status().is_success() => {
+                adapt_list(answer, |models| {
+                    if !models.is_empty() {
+                        last().clone_from(models);
+                    }
+                    name_source(models, source().as_deref());
+                })
+                .await
+            }
+            Err(_) if !known.is_empty() => Ok(offline_list(known, source().as_deref())),
+            answer => answer,
+        }
     }
 
     /// Zkrátí čekání na další pokus o spojení.
