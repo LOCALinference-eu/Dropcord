@@ -54,7 +54,7 @@ An old computer can use a model from a faster one, it needs no graphics card. To
 
 All files are on the [download page](https://dropcord.localinference.eu/download/). The programs are not signed by a company that Windows and macOS know, so both ask before the first start. Download Dropcord only from our website or from our GitHub.
 
-- **Windows:** run the installer. If you see **Windows protected your PC**, click **More info**, then **Run anyway**.
+- **Windows:** you may have to confirm the file twice. First the browser can hold the download: in the list of downloads, Edge offers **Keep** under the three dots and Chrome **Download suspicious file**, and Edge may ask once more. Then run the installer. If you see **Windows protected your PC**, click **More info**, then **Run anyway**. If the browser does not let you keep the file at all, [download it in a terminal](https://dropcord.localinference.eu/download/#terminal).
 - **Mac:** open the downloaded file and drag Dropcord to Applications. Open it there. When macOS says that it could not verify it, click **Done**. Then go to **System Settings**, **Privacy & Security**, scroll down, click **Open Anyway** and confirm with your password. macOS asks again after each new version you download.
 - **Ubuntu and Debian:** `sudo apt install ./dropcord_*.deb`.
 - **Fedora:** `sudo dnf install ./dropcord-*.rpm`. **openSUSE:** `sudo zypper install --allow-unsigned-rpm ./dropcord-*.rpm`.
