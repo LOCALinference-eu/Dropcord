@@ -215,13 +215,21 @@ impl fmt::Display for OfferedRelay {
     }
 }
 
+/// Vede adresa na tento počítač?
+pub(crate) fn is_local(relay: &RelayUrl) -> bool {
+    relay.host_str().is_some_and(|host| {
+        let host = host.trim_matches(['[', ']']).trim_end_matches('.');
+        let local = |ip: std::net::IpAddr| {
+            let ip = ip.to_canonical();
+            ip.is_loopback() || ip.is_unspecified()
+        };
+        host == "localhost" || host.ends_with(".localhost") || host.parse().is_ok_and(local)
+    })
+}
+
 /// Bez TLS by token relaye šel po síti čitelně. Výjimkou je vlastní počítač.
 fn check_transport(relay: &RelayUrl) -> Result<()> {
-    let local = relay.host_str().is_some_and(|host| {
-        let host = host.trim_matches(['[', ']']);
-        host == "localhost" || host.parse().is_ok_and(|ip: std::net::IpAddr| ip.is_loopback())
-    });
-    if relay.scheme() == "https" || (relay.scheme() == "http" && local) {
+    if relay.scheme() == "https" || (relay.scheme() == "http" && is_local(relay)) {
         Ok(())
     } else {
         Err(Error::InsecureRelay(relay.clone()))
@@ -317,6 +325,25 @@ mod tests {
             r#"{"relay": {"url": "https://a.example.org", "name": "a\u202eb"}}"#,
         ] {
             assert!(read(wrong).is_none(), "{wrong}");
+        }
+    }
+
+    #[test]
+    fn local_addresses_are_recognized() {
+        for (url, local) in [
+            ("https://localhost:8443", true),
+            ("https://LOCALHOST.", true),
+            ("https://a.localhost", true),
+            ("https://127.0.0.2", true),
+            ("https://2130706433", true),
+            ("https://0.0.0.0", true),
+            ("https://[::1]", true),
+            ("https://[::ffff:127.0.0.1]", true),
+            ("https://relay.example.org", false),
+            ("https://localhost.example.org", false),
+            ("https://192.168.1.5", false),
+        ] {
+            assert_eq!(is_local(&url.parse().unwrap()), local, "{url}");
         }
     }
 

@@ -1,5 +1,12 @@
 # What is new in Dropcord
 
+## 0.2.2 (2026-12-26)
+
+- **The model is listed under its real name with the person who shares it.** In OpenCode you now see for example flash-next (Tom) instead of auto. Other apps that load the list of models get the same name, and Claude Code shows Dropcord (Tom) in its list. The model you chose stays chosen.
+- **Rename whoever shares a model with you.** Open the menu at the model and choose Rename, at any time. The new name also shows in your apps and nothing has to be connected again. On the command line it is dropcord hosts --rename.
+- **Check for updates when you want.** There is a button at the bottom of Settings, and Dropcord also asks when you open its window. If you turned the regular check off, only the button asks.
+- **Safer by default.** Websites in your browser cannot reach the address on your computer at all, a provider cannot redirect you to a server on your own computer, and names cannot contain invisible characters that imitate somebody else.
+
 ## 0.2.1 (2026-12-26)
 
 - **Models from several people side by side.** Connecting OpenCode, Codex or Claude Code to a second person no longer replaces the first one. In OpenCode each of them is listed under their own name, for example Dropcord: Tom. If you connected more people before, open Use in an app at each one that is missing and click Connect once more.

@@ -38,18 +38,20 @@ Dropcord reads `https://dropcord.localinference.eu/version.json`, a small file w
 
 | Who asks | When |
 |---|---|
-| the window and `dropcord serve` | after they start and then once a day. If the website cannot be reached, again in an hour |
-| `dropcord status` and `dropcord updates` | each time you run them. They wait 2 seconds at most |
+| the app and `dropcord serve` | after they start and then once a day. If the website cannot be reached, again in an hour |
+| the window | when you open it, at most once in 5 minutes, and when you click **Check for updates** at the bottom of Settings |
+| `dropcord status` | each time you run it. It waits 2 seconds at most |
+| `dropcord updates` | each time you run it. It waits 10 seconds at most |
 | `dropcord connect` and `dropcord sandbox` | never |
 
 - The request contains nothing about you, your version or your models. The website sees your IP address, like with any visit.
 - Nothing is downloaded or installed until you click [Update now](files.md#updating). If there is no answer, Dropcord says nothing and works as before.
-- To turn it off, clear **Check for new versions** in Settings, or run `dropcord updates --check false`. Both change the same setting. A running `dropcord serve` stops asking too.
+- To turn it off, clear **Check for new versions** in Settings, or run `dropcord updates --check false`. Both change the same setting. A running `dropcord serve` stops asking too. The button **Check for updates** works even then, because you ask yourself.
 - In a company network, allow `dropcord.localinference.eu` with port 443, or turn the check off. The proxy settings above apply here too.
 
 ## Limits of the server Test
 
-After 5 GB in 24 hours from one address, the server slows that address down to 100 kB per second. It does not cut anybody off. The limits may change. If that is not enough, [run your own relay](https://dropcord.localinference.eu/self-hosted-relay/).
+After 1 GB in 24 hours from one address, the server slows that address down to 50 kB per second. It does not cut anybody off. The limits may change. They apply only to this free server. If that is not enough, [run your own relay](https://dropcord.localinference.eu/self-hosted-relay/), where you decide and there is no daily limit by default.
 
 ## When a relay slows down
 

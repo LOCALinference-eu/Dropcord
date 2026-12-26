@@ -101,7 +101,7 @@ at("r", "sysctl -qw net.ipv4.ip_forward=1 net.ipv4.conf.all.rp_filter=0 net.ipv4
 source = "/project/deploy/relay/nftables.conf"
 rules = open(source, encoding="utf8").read()
 at("r", f"nft -c -f {source}")
-small = re.sub(r"size \d+", "size 64", rules).replace("5000 mbytes", "2 mbytes")
+small = re.sub(r"size \d+", "size 64", rules).replace("1000 mbytes", "2 mbytes")
 open("/tmp/rules.conf", "w", encoding="utf8").write(small)
 open("/tmp/nat.conf", "w").write("table ip n {\n chain p {\n type nat hook prerouting priority -100\n iifname r0 tcp dport 443 dnat to 10.1.0.2:443\n }\n}\n")
 download_program, connect_program = program("download", DOWNLOAD), program("connect", CONNECT)

@@ -11,7 +11,7 @@ use iroh::{EndpointId, SecretKey};
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    AgentSettings, ClientConfig, Error, History, Invite, NetworkOptions, Relay, Result,
+    AgentSettings, ClientConfig, Error, History, Invite, NetworkOptions, Relay, Result, SWITCHING,
     file::JsonFile,
     history::Days,
     pairing::{check_name, redeem},
@@ -39,13 +39,22 @@ impl SavedHost {
         self.host == host && self.key == HEXLOWER.encode(&key.to_bytes())
     }
 
-    fn config(&self, store: ClientStore, options: &NetworkOptions) -> Result<ClientConfig> {
-        self.relay.check()?;
+    /// Pod čím hostitel tento počítač zná, tedy [`crate::Client::id`] jeho spojení.
+    pub fn device(&self) -> Option<EndpointId> {
+        Some(self.key().ok()?.public())
+    }
+
+    fn key(&self) -> Result<SecretKey> {
         let key = HEXLOWER.decode(self.key.as_bytes()).ok();
         let key: [u8; 32] =
             key.and_then(|key| key.try_into().ok()).ok_or(Error::Invite("has a damaged key"))?;
+        Ok(SecretKey::from_bytes(&key))
+    }
+
+    fn config(&self, store: ClientStore, options: &NetworkOptions) -> Result<ClientConfig> {
+        self.relay.check()?;
         Ok(ClientConfig {
-            key: SecretKey::from_bytes(&key),
+            key: self.key()?,
             network: options.network(&self.relay, self.relay_only),
             host: self.host,
             listen: self.listen,
@@ -127,6 +136,37 @@ impl ClientStore {
         let before = self.backup()?;
         self.remove(name)?;
         self.reconnect_agents(before, None)
+    }
+
+    /// Přejmenuje uloženého poskytovatele. Spojení, adresa a místo v pořadí zálohy zůstávají.
+    pub fn rename(&self, name: &str, new: &str) -> Result<()> {
+        check_name(new)?;
+        let listen = self.settings().update(|settings| {
+            let settings = settings.get_or_insert_default();
+            if name != new && is_taken(&settings.hosts, new) {
+                return Err(Error::NameTaken(new.to_owned()));
+            }
+            let saved = settings.hosts.remove(name);
+            let saved = saved.ok_or_else(|| Error::UnknownName(name.to_owned()))?;
+            let listen = saved.listen;
+            settings.hosts.insert(new.to_owned(), saved);
+            let order = settings.backup.iter_mut().flat_map(|backup| &mut backup.order);
+            order.filter(|other| *other == name).for_each(|other| new.clone_into(other));
+            Ok(listen)
+        })?;
+        AgentSettings::rename(listen, new)
+    }
+
+    /// Současný název poskytovatele s místní adresou `listen`.
+    pub fn name_at(&self, listen: SocketAddr) -> Result<Option<String>> {
+        let mut hosts = self.hosts()?.into_iter();
+        Ok(hosts.find(|(_, saved)| saved.listen == listen).map(|(name, _)| name))
+    }
+
+    /// Současný název poskytovatele, který tento počítač zná jako `device`.
+    pub(crate) fn name_of(&self, device: EndpointId) -> Option<String> {
+        let mut hosts = self.hosts().ok()?.into_iter();
+        hosts.find(|(_, saved)| saved.device() == Some(device)).map(|(name, _)| name)
     }
 
     fn reconnect_agents(&self, before: Option<SavedBackup>, context: Option<u64>) -> Result<()> {
@@ -211,7 +251,7 @@ impl ClientStore {
         let hosts = self.hosts()?;
         if let Some(name) = &name {
             check_name(name)?;
-            if hosts.contains_key(name) {
+            if is_taken(&hosts, name) {
                 return Err(Error::NameTaken(name.clone()));
             }
         }
@@ -263,7 +303,12 @@ impl ClientStore {
 fn free_name(hosts: &BTreeMap<String, SavedHost>, wanted: &str) -> String {
     let numbered = (2..).map(|number| format!("{wanted} {number}"));
     let mut names = std::iter::once(wanted.to_owned()).chain(numbered);
-    names.find(|name| !hosts.contains_key(name)).expect("číslování nekončí")
+    names.find(|name| !is_taken(hosts, name)).expect("číslování nekončí")
+}
+
+/// Název společné adresy nikdo nedostane, v agentovi by se vydával za automatické přepínání.
+fn is_taken(hosts: &BTreeMap<String, SavedHost>, name: &str) -> bool {
+    hosts.contains_key(name) || name.eq_ignore_ascii_case(SWITCHING)
 }
 
 fn free_address(settings: &ClientSettings) -> SocketAddr {
@@ -274,4 +319,67 @@ fn free_address(settings: &ClientSettings) -> SocketAddr {
     let used = |port: &u16| addresses().any(|address| address.port() == *port);
     let port = (FIRST_PORT..).find(|port| !used(port)).unwrap_or(0);
     SocketAddr::from((Ipv4Addr::LOCALHOST, port))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn store(dir: &std::path::Path, names: &[&str]) -> ClientStore {
+        let store = ClientStore::new(dir);
+        let save = |settings: &mut Option<ClientSettings>| {
+            let settings = settings.get_or_insert_default();
+            for (name, port) in names.iter().zip(1..) {
+                let key = SecretKey::generate();
+                let saved = SavedHost {
+                    host: SecretKey::generate().public(),
+                    relay: Relay::new("https://relay.example.org").unwrap(),
+                    relay_only: false,
+                    // Podle adresy se hledají i skuteční agenti na tomto počítači. Na portech 1
+                    // a 2 žádný být nemůže.
+                    listen: SocketAddr::from((Ipv4Addr::LOCALHOST, port)),
+                    key: HEXLOWER.encode(&key.to_bytes()),
+                };
+                assert_eq!(saved.device(), Some(key.public()));
+                settings.hosts.insert((*name).to_owned(), saved);
+            }
+            Ok(())
+        };
+        store.settings().update(save).unwrap();
+        store
+    }
+
+    #[test]
+    fn renaming_keeps_the_address_and_the_order() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = store(dir.path(), &["Office", "Tom"]);
+        let backup = store.set_backup(vec!["Tom".into(), "Office".into()]).unwrap().unwrap();
+        let before = store.hosts().unwrap()["Tom"].clone();
+
+        store.rename("Tom", "Tom's laptop").unwrap();
+        let hosts = store.hosts().unwrap();
+        assert_eq!(hosts.keys().collect::<Vec<_>>(), ["Office", "Tom's laptop"]);
+        let after = &hosts["Tom's laptop"];
+        assert_eq!((after.listen, after.device()), (before.listen, before.device()));
+        assert_eq!(store.name_at(before.listen).unwrap().as_deref(), Some("Tom's laptop"));
+        let renamed = store.backup().unwrap().unwrap();
+        assert_eq!(
+            (renamed.listen, renamed.order),
+            (backup.listen, vec!["Tom's laptop".to_owned(), "Office".to_owned()],)
+        );
+
+        // Stejný název není chyba, cizí ano a nic se tím nezmění.
+        store.rename("Office", "Office").unwrap();
+        for new in ["Tom's laptop", "automatic switching"] {
+            assert!(matches!(store.rename("Office", new), Err(Error::NameTaken(_))), "{new}");
+        }
+        assert!(matches!(store.rename("Office", " "), Err(Error::Name(_))));
+        assert!(matches!(store.rename("Tom", "Anna"), Err(Error::UnknownName(_))));
+        assert_eq!(store.hosts().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn nobody_can_pose_as_automatic_switching() {
+        assert_eq!(free_name(&BTreeMap::new(), "Automatic switching"), "Automatic switching 2");
+    }
 }

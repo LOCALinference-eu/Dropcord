@@ -113,7 +113,7 @@ jobs:
           - { os: macos-15-intel, package: mac, run: sh deploy/macos/try.sh }
           - { os: ubuntu-22.04, package: linux, run: sudo sh deploy/linux/try.sh }
           - { os: ubuntu-24.04-arm, package: linux, run: sudo sh deploy/linux/try.sh }
-          - { os: ubuntu-24.04, package: linux, name: fedora, run: 'docker run --rm -v "$PWD:/src" -w /src fedora:latest sh deploy/linux/try.sh' }
+          - { os: ubuntu-24.04, package: linux, name: fedora, run: 'docker run --rm -v "$PWD:/src" -w /src fedora:44@sha256:15da97ed9aa94dd3d92c3925eb89520f6c80e07ea7ee24cba848d1f8b6912b3e sh deploy/linux/try.sh' }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -139,6 +139,8 @@ jobs:
       attestations: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: package-*

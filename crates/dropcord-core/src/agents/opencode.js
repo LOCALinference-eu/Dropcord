@@ -7,7 +7,7 @@ const owner = "PROVIDER_NAME"
 const interval = 10_000
 
 // Dokud se seznam poprvé nenačte, například když klient ještě neběží.
-const unknown = [{ id: "auto" }]
+const unknown = [{ id: "auto", name: `Shared model (${owner})` }]
 
 const positive = (...values) => values.find((value) => Number.isInteger(value) && value > 0)
 
@@ -21,6 +21,7 @@ const read = (model) => {
   const images = model.architecture?.input_modalities?.includes("image")
   return {
     id: model.id,
+    // Obsahuje i zdroj. Označení `auto` zůstává jen v `id`, aby výběr platil i po výměně modelu.
     name: text(model.name) ?? model.id,
     capabilities: { tools: true, input: images ? ["text", "image"] : ["text"], output: ["text"] },
     limit: { context, output: Math.min(32_000, Math.floor(context / 4)) },
@@ -48,7 +49,7 @@ export default {
       editor.add({
         info: {
           id,
-          name: `Dropcord: ${text(owner)}`,
+          name: "Dropcord",
           activation: "enabled",
           package: "@opencode/ai/providers/openai-compatible",
           settings: { baseURL },

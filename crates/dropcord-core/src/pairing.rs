@@ -152,19 +152,42 @@ impl FromStr for Invite {
     }
 }
 
-/// Znak, který v názvu nemá co dělat: řídicí znaky ovládají terminál a znaky pro směr psaní
-/// umí text na obrazovce zpřeházet, takže vypadá jinak, než jaký je.
+/// Znak, který v názvu nemá co dělat: řídicí znaky ovládají terminál, znaky pro směr psaní umí
+/// text na obrazovce zpřeházet a neviditelnými by se někdo mohl vydávat za jiného.
+/// Kategorie `Cf` podle Unicode a prázdné znaky mimo ni.
 pub(crate) fn is_deceptive(c: char) -> bool {
-    c.is_control() || matches!(c, '\u{2028}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
+    c.is_control()
+        || matches!(c,
+            '\u{AD}' | '\u{34F}' | '\u{600}'..='\u{605}' | '\u{61C}' | '\u{6DD}' | '\u{70F}'
+            | '\u{890}'..='\u{891}' | '\u{8E2}' | '\u{115F}'..='\u{1160}' | '\u{17B4}'..='\u{17B5}'
+            | '\u{180B}'..='\u{180F}' | '\u{200B}'..='\u{200F}' | '\u{2028}'..='\u{202E}'
+            | '\u{2060}'..='\u{206F}' | '\u{2800}' | '\u{3164}' | '\u{FE00}'..='\u{FE0F}'
+            | '\u{FEFF}' | '\u{FFA0}' | '\u{FFF9}'..='\u{FFFB}' | '\u{110BD}' | '\u{110CD}'
+            | '\u{13430}'..='\u{1343F}' | '\u{1BCA0}'..='\u{1BCA3}' | '\u{1D173}'..='\u{1D17A}'
+            | '\u{E0000}'..='\u{E0FFF}')
+}
+
+/// Neviditelný znak, který je na svém místě: spojuje obrázky nebo písmena, která se bez něj
+/// zapsat nedají, například v perštině. Mezi latinkou, azbukou ani řečtinou smysl nemá.
+fn joins(before: Option<char>, c: char, after: Option<char>) -> bool {
+    match c {
+        '\u{FE0F}' => before.is_some_and(|before| before >= '\u{2000}'),
+        '\u{200C}' | '\u{200D}' => {
+            [before, after].into_iter().all(|near| near.is_some_and(|near| near >= '\u{600}'))
+        }
+        _ => false,
+    }
 }
 
 /// Název se vypisuje do terminálu a do okna, proto v něm nesmí být klamavé znaky.
 pub(crate) fn check_name(name: &str) -> Result<()> {
-    let valid = !name.trim().is_empty()
-        && name.trim() == name
-        && name.chars().count() <= 64
-        && !name.chars().any(is_deceptive);
-    if valid { Ok(()) } else { Err(Error::Name(name.escape_debug().to_string())) }
+    let chars: Vec<char> = name.chars().collect();
+    let deceptive = chars.iter().enumerate().any(|(i, &c)| {
+        let before = i.checked_sub(1).map(|i| chars[i]);
+        is_deceptive(c) && !joins(before, c, chars.get(i + 1).copied())
+    });
+    let valid = !name.trim().is_empty() && name.trim() == name && chars.len() <= 64 && !deceptive;
+    if valid { Ok(()) } else { Err(Error::Name(name.to_owned())) }
 }
 
 /// Uplatní pozvánku. Po úspěchu hostitel zařízení s tímto klíčem zná.
@@ -264,6 +287,35 @@ mod tests {
         assert!(check_name("Petrův notebook").is_ok());
         for name in ["", " ", " a", "a\nb", "\u{1b}[2J", "a\u{202e}b", &"x".repeat(65)] {
             assert!(check_name(name).is_err(), "{name:?}");
+        }
+    }
+
+    #[test]
+    fn invisible_characters_cannot_imitate_another_name() {
+        let error = check_name("To\u{200b}m").unwrap_err().to_string();
+        assert!(error.contains(r#""To\u{200b}m""#), "{error}");
+        for c in [
+            '\u{ad}',
+            '\u{61c}',
+            '\u{200b}',
+            '\u{200c}',
+            '\u{200d}',
+            '\u{200e}',
+            '\u{2060}',
+            '\u{3164}',
+            '\u{fe0f}',
+            '\u{feff}',
+            '\u{e0041}',
+        ] {
+            for name in [format!("To{c}m"), format!("Tom{c}"), format!("{c}Tom")] {
+                assert!(check_name(&name).is_err(), "{name:?}");
+            }
+        }
+        // Obrázky složené z více znaků a perské slovo se spojkou v názvu být smí.
+        for name in
+            ["❤\u{fe0f} Tom", "👨\u{200d}👩\u{200d}👧", "می\u{200c}خواهم", "Žižkův počítač", "東京"]
+        {
+            assert!(check_name(name).is_ok(), "{name:?}");
         }
     }
 

@@ -30,14 +30,14 @@ use tokio::{
 };
 
 use crate::{
-    ClientStatus, Error, HostLink, Models, Offer, RelayState, Result, ServedModel,
+    ClientStatus, Error, HostLink, Models, Offer, RelayState, Result, SWITCHING, ServedModel,
     client::{REQUEST_WAIT, Requests},
     forward::{Guarded, accept, forward},
     gateway::{Answer, Refusal, full, read_body, refuse_browsers},
     host::replace,
     models::{UNKNOWN_CONTEXT, limit_context},
     network::silence,
-    served::text,
+    served::{adapt_list, is_list, text},
 };
 
 /// Po jaké době klidu se konverzace vrátí k prvnímu v pořadí. Každý přesun znamená, že nový
@@ -348,7 +348,7 @@ impl Switch {
         // Celý, protože ho možná bude potřeba poslat znovu.
         let body = Full::new(read_body(body).await?);
         let request = Request::from_parts(head, body);
-        let is_list = request.method() == Method::GET && request.uri().path() == "/v1/models";
+        let is_list = is_list(&request);
 
         let start = Instant::now();
         let mut refused: Vec<(String, Refused)> = Vec::new();
@@ -410,17 +410,17 @@ impl Switch {
 
     /// V seznamu nechá jen `auto`, jiný název by u dalšího poskytovatele neplatil.
     async fn adapt_list(&self, answer: Answer) -> Result<Answer, Refusal> {
-        let (head, body) = answer.into_parts();
-        let body = Limited::new(body, MAX_SHORT).collect().await;
-        let body = body.map_err(|_| Refusal::unreachable())?.to_bytes();
-        let mut list: Value = serde_json::from_slice(&body).map_err(|_| Refusal::unreachable())?;
-        if let Some(models) = list["data"].as_array_mut() {
+        adapt_list(answer, |models| {
             models.retain(|model| model["id"] == Models::AUTO);
-            if let Some(context) = self.context() {
-                models.iter_mut().for_each(|model| limit_context(model, context));
+            for model in models {
+                // Pokaždé může odpovědět někdo jiný, proto bez názvu modelu a zdroje.
+                model["name"] = SWITCHING.into();
+                if let Some(context) = self.context() {
+                    limit_context(model, context);
+                }
             }
-        }
-        Ok(Response::from_parts(head, full(list.to_string().into())))
+        })
+        .await
     }
 
     /// Neodpověděl nikdo. Shodný důvod předá, jak přišel, jinak vyjmenuje všechny.

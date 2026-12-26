@@ -17,12 +17,12 @@ Everything else returns 404 and never reaches the engine. Dropcord does not tran
 
 ## The list of models
 
-`GET /v1/models` returns the loaded models, with `auto` first. Dropcord passes on only these fields, the engine may know more:
+`GET /v1/models` returns the loaded models, with `auto` first. This is what your apps read on your own computer. Dropcord passes on only these fields, the engine may know more:
 
 | Field | Meaning |
 |---|---|
 | `id` | the name to use in requests, `auto` |
-| `name` | for `auto`, the name with the real one in brackets |
+| `name` | a name for people: the real name of the model and [whose it is](providers.md#names), for example `flash-next (Tom)`. With automatic switching it is `Automatic switching` |
 | `root` | the real name. If the engine uses a path to a file as the name, only the last part is shown and works in requests |
 | `context_length` | context in tokens. Some engines use `meta.n_ctx` or `max_model_len` instead |
 | `architecture.input_modalities` | whether it accepts images |

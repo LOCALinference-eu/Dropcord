@@ -112,6 +112,9 @@ enum Command {
         /// Forget the provider with this name.
         #[arg(long, value_name = "NAME")]
         remove: Option<String>,
+        /// Rename a saved provider at any time. The new name also shows in your apps.
+        #[arg(long, num_args = 2, value_names = ["NAME", "NEW"], conflicts_with = "remove")]
+        rename: Option<Vec<String>>,
     },
     /// Client: let providers stand in for each other. Without names, show the current order.
     ///
@@ -418,10 +421,15 @@ async fn run(cli: Cli) -> Result<Report> {
             out.line(format!("check for new versions: {}", if enabled { "yes" } else { "no" }));
             out.set("version", env!("CARGO_PKG_VERSION"));
             out.set("check", enabled);
-            let update = updates.check().await;
-            show_update(update.as_ref(), out);
-            if enabled && update.is_none() {
-                out.line("no newer version found");
+            let answer = match enabled {
+                true => updates.check_now().await.map(Some),
+                false => Ok(None),
+            };
+            show_update(answer.as_ref().ok().and_then(|found| found.as_ref()?.as_ref()), out);
+            match answer {
+                Ok(Some(None)) => out.line("this is the newest version"),
+                Ok(_) => {}
+                Err(err) => out.warn(err.to_string()),
             }
             if notes {
                 show_notes(out);
@@ -484,7 +492,13 @@ async fn run(cli: Cli) -> Result<Report> {
             connect(&client, target, name, listen, network.options()?).await?;
         }
         Command::Sandbox(_) => unreachable!("vyřízeno výše"),
-        Command::Hosts { remove: Some(name) } => {
+        Command::Hosts { rename: Some(names), .. } => {
+            let [name, new] = names.as_slice() else { unreachable!("clap hlídá počet") };
+            client.rename(name, new)?;
+            out.line(format!("{name} is now {new}"));
+            out.set("name", new);
+        }
+        Command::Hosts { remove: Some(name), .. } => {
             let listen = client.hosts()?.get(&name).map(|saved| saved.listen);
             client.forget(&name)?;
             out.line(format!("forgot {name}"));
@@ -501,7 +515,7 @@ async fn run(cli: Cli) -> Result<Report> {
                 }
             }
         }
-        Command::Hosts { remove: None } => {
+        Command::Hosts { remove: None, .. } => {
             let mut hosts = Vec::new();
             for provider in ask_providers(&client).await? {
                 out.line(format!(
@@ -1250,11 +1264,12 @@ async fn connect(
     let addr = client.local_addr();
     offer_agents(addr, Some(&name));
     let result = print_changes(client.status(), |status| {
+        // Název i relay se za běhu mohou změnit.
+        let name = store.name_at(saved.listen).ok().flatten().unwrap_or_else(|| name.clone());
+        let current = store.hosts().ok().and_then(|mut hosts| hosts.remove(&name));
         if let Offer::Model(model) = &status.offer {
             AgentSettings::keep_current(addr, &name, model.context)?;
         }
-        // Relay se za běhu může změnit.
-        let current = store.hosts().ok().and_then(|mut hosts| hosts.remove(&name));
         client_lines(&name, current.as_ref().map_or(&saved.relay, |saved| &saved.relay), status)
     });
     let result = result.await;
@@ -1396,7 +1411,11 @@ fn configure(
     let (command, model) = (connection.command(), connection.model());
     match agent {
         Agent::OpenCode => {
-            out.line(format!("In OpenCode, run /models and choose auto under Dropcord: {name},"));
+            let shown = match name == SWITCHING {
+                true => name.clone(),
+                false => format!("the model with ({name}) after it"),
+            };
+            out.line(format!("In OpenCode, run /models and choose {shown},"));
             out.line(format!("or run: opencode run -m {model} \"<task>\""));
         }
         Agent::Codex | Agent::ClaudeCode => {

@@ -297,7 +297,10 @@ pub(crate) fn refuse_browsers(headers: &HeaderMap) -> Result<(), Refusal> {
         if port.bytes().all(|byte| byte.is_ascii_digit()) { name } else { host }
     });
     let local = ["127.0.0.1", "localhost", "[::1]"].iter().any(|n| name.eq_ignore_ascii_case(n));
-    if !local || headers.contains_key(ORIGIN) {
+    // `Origin` u jednoduchého dotazu GET chybí, třeba když stránka místní adresu vydává za obrázek.
+    let own = |site: &HeaderValue| site == "none" || site == "same-origin";
+    let foreign = headers.get("sec-fetch-site").is_some_and(|site| !own(site));
+    if !local || foreign || headers.contains_key(ORIGIN) {
         return Err(Refusal::new(
             StatusCode::FORBIDDEN,
             "browser_refused",

@@ -121,7 +121,7 @@ To keep the link out of the command line, put it in the variable `DROPCORD_LINK`
 
 ### dropcord hosts
 
-Lists the providers you use, the address of each, the backup order and, while it is connected, the limits they gave you and what you used today. `dropcord hosts --remove <name>` forgets one. If an agent still points to it, the command tells you how to disconnect it.
+Lists the providers you use, the address of each, the backup order and, while it is connected, the limits they gave you and what you used today. `dropcord hosts --rename <name> <new name>` [renames](providers.md#renaming) one, also while it is connected. `dropcord hosts --remove <name>` forgets one. If an agent still points to it, the command tells you how to disconnect it.
 
 ### dropcord backup
 
@@ -164,7 +164,7 @@ Shows requests, input and output tokens by model and device or provider. `--days
 
 ### dropcord updates
 
-Says whether there is a newer version than yours. Nothing is downloaded or installed, [one-click updates](files.md#updating) are only in the window.
+Asks our website and says whether there is a newer version than yours, or that the website did not answer. Nothing is downloaded or installed, [one-click updates](files.md#updating) are only in the window.
 
 | Option | Meaning |
 |---|---|

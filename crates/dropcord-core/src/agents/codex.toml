@@ -1,11 +1,11 @@
 # Used only when you start Codex with: codex --profile PROFILE
-model_provider = "dropcord"
+model_provider = "PROFILE"
 model = "auto"
 model_context_window = CONTEXT
 web_search = "disabled"
 
-[model_providers.dropcord]
-name = "Dropcord"
+[model_providers.PROFILE]
+name = "PROVIDER_NAME"
 base_url = "BASE_URL"
 wire_api = "responses"
 requires_openai_auth = false

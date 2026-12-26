@@ -93,7 +93,7 @@ Dropcord connects these agents to the shared model by adding one separate file. 
 
 | Agent | Connect it | Use the model |
 |---|---|---|
-| [OpenCode 2](https://dropcord.localinference.eu/opencode-local-llm/) | `dropcord configure opencode` | `/models`, then **auto** under the name of the provider |
+| [OpenCode 2](https://dropcord.localinference.eu/opencode-local-llm/) | `dropcord configure opencode` | `/models`, then the model with the name of the provider, for example **flash-next (Tom)** |
 | [Codex](https://dropcord.localinference.eu/codex-claude-code-local-llm/) | `dropcord configure codex` | `codex --profile dropcord` |
 | [Claude Code](https://dropcord.localinference.eu/codex-claude-code-local-llm/) | `dropcord configure claude` | `claude --settings "<path to the file>"` |
 
@@ -209,7 +209,7 @@ Yes. The app is under the MIT license, and there is no price per token, because 
 
 ## Status
 
-The current version is 0.2.1, see [what is new](CHANGELOG.md). It has been tested on Windows with Basalt, OpenCode 2, Codex and Claude Code. The Mac and Linux apps passed automatic tests, but nobody has used them for long. If something does not work, please [open an issue](https://github.com/LOCALinference-eu/Dropcord/issues).
+The current version is 0.2.2, see [what is new](CHANGELOG.md). It has been tested on Windows with Basalt, OpenCode 2, Codex and Claude Code. The Mac and Linux apps passed automatic tests, but nobody has used them for long. If something does not work, please [open an issue](https://github.com/LOCALinference-eu/Dropcord/issues).
 
 It runs on Windows 10 or newer, macOS 11 or newer, Ubuntu 22.04 or newer, Debian 12 or newer, Fedora and openSUSE, on Intel, AMD and ARM processors. The command without a window runs on any Linux.
 

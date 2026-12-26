@@ -558,10 +558,22 @@ function clientRow(client) {
       !problem && ownLimits(client.allowance),
       slow && h("p", { class: "muted small" }, "The relay server is slow right now, answers may take longer.")),
     button("Use in an app", () => appDialog(name)),
-    more(name, [["Forget", () => confirmDialog(`Forget ${name}?`,
+    more(name, [["Rename", () => renameDialog(name), "Choose how it is listed here and in your apps"], ["Forget", () => confirmDialog(`Forget ${name}?`,
       `${client.agents.length ? `${usedBy(client)} will stop using it too. ` : ""}To connect again, you need a new invite link.`,
       "Forget", () => call("forget", { name })), "Removes it from this computer", "danger"]]));
 }
+
+/// Název si volí uživatel, od poskytovatele přišel jen první návrh.
+const renameDialog = (name) => openDialog(onSubmit(h("form", {},
+  title(`Rename ${name}`, "rename"),
+  field("New name", h("input", { name: "new", value: name, required: true, maxLength: 64, autofocus: true, spellcheck: "false" }),
+    "It shows in this window and in your apps, for example in OpenCode in brackets after the model. Only you see it, and you can change it at any time."),
+  h("div", { class: "row end" }, button("Cancel", closeDialog), submitButton("Rename"))),
+async (form) => {
+  if ((await call("rename", { name, new: form.elements.new.value })) === undefined) return;
+  await refresh();
+  closeDialog();
+}));
 
 /// Kdo právě odpovídá na společné adrese a proč to není první v pořadí.
 function backupRow(backup) {
@@ -654,7 +666,7 @@ function appDialog(name) {
       const text = error ? sentence(error)
         : !installed ? "Not found on this computer. If you install it, you can connect it here."
           : !connected ? `Your own ${agent} settings stay unchanged.${id === "claude" ? " Anthropic does not support other models in it, but it works in our tests." : ""}`
-            : id === "opencode" ? `Connected. In OpenCode, type /models and choose auto under Dropcord: ${name ?? "Automatic switching"}.`
+            : id === "opencode" ? `Connected. In OpenCode, type /models and choose ${name === null ? "Automatic switching" : `${source.model?.name ?? "the model"} (${name})`}.`
               : "Connected. Start it with this command, without it everything works as before.";
       return h("section", {}, h("div", { class: "head" }, named("h3", agent, id),
         installed && !error && (connected ? button("Disconnect", () => connect(id, false), "", { "aria-label": `Disconnect ${agent}` })
@@ -887,6 +899,15 @@ function scheduleFields({ schedule }) {
   }), fields];
 }
 
+/// Funguje i s vypnutou pravidelnou kontrolou, uživatel se ptá sám.
+async function checkNow() {
+  const version = await call("check_now");
+  if (version === undefined) return;
+  if (!version) return toast(`You have the newest version, ${state.version}`);
+  await refresh();
+  await show("home");
+}
+
 function settingsPage() {
   const { host } = state;
   return [
@@ -900,7 +921,7 @@ function settingsPage() {
         ? "Your engine does not report what it is doing, so this has no effect with it."
         : "Requests from others wait while you use the model on this computer.",
         (event) => call("owner_first", { enabled: event.target.checked })),
-      check("updates", "Check for new versions", state.check_updates, "Asks our website once a day. Nothing installs until you say so.",
+      check("updates", "Check for new versions", state.check_updates, "Asks our website once a day and when you open this window. Nothing installs until you say so.",
         (event) => call("check_updates", { enabled: event.target.checked })),
       check("notices", "Show notifications", state.notices, "When a device connects or reaches its limit, when sharing pauses on battery and when a relay server is slow.",
         (event) => call("set_notices", { enabled: event.target.checked }))),
@@ -926,7 +947,7 @@ function settingsPage() {
       await show("home");
       toast("Saved");
     }),
-    h("div", { class: "row" }, h("p", { class: "muted small grow" }, `Dropcord ${state.version}. Closing this window keeps it running.`, " ", button("What is new", newsDialog, "plain"), " ", button("Report a problem", () => call("open_report"), "plain")), button("Quit and disconnect", () => call("quit"))),
+    h("div", { class: "row" }, h("p", { class: "muted small grow" }, `Dropcord ${state.version}. Closing this window keeps it running.`, " ", button("Check for updates", checkNow, "plain"), " ", button("What is new", newsDialog, "plain"), " ", button("Report a problem", () => call("open_report"), "plain")), button("Quit and disconnect", () => call("quit"))),
   ];
 }
 

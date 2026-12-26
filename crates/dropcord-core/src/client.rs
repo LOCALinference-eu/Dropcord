@@ -25,8 +25,9 @@ use crate::{
     gateway::{Answer, Refusal, refuse_browsers},
     host::replace,
     network::{ALPN, NOT_ALLOWED, follow_ping, follow_relay, follow_route},
+    relay::is_local,
     relay_load::follow_slowdown,
-    served::{ask_allowance, ask_usage, follow_offer},
+    served::{adapt_list, ask_allowance, ask_usage, follow_offer, is_list, name_source},
 };
 
 const DIAL_TIMEOUT: Duration = Duration::from_secs(10);
@@ -99,7 +100,9 @@ impl Client {
         let status = Arc::new(watch::Sender::new(ClientStatus::default()));
         let receiver = status.subscribe();
         let link = watch::Sender::new(None);
-        let requests = Requests { link: link.subscribe(), wake: Arc::new(Notify::new()) };
+        let device = config.key.public();
+        let names = config.store.clone().map(|store| (store, device));
+        let requests = Requests { link: link.subscribe(), wake: Arc::new(Notify::new()), names };
 
         let mut tasks = JoinSet::new();
         let (relay_status, mut current) = (status.clone(), endpoint.subscribe());
@@ -270,6 +273,10 @@ impl Keeper {
     async fn follow_announcement(&self, conn: &Connection) -> Change {
         let Some(store) = &self.store else { return pending().await };
         let Some(relay) = announced(conn).await else { return pending().await };
+        // Jinak by hostitel mohl tento počítač nutit posílat požadavky jeho vlastním programům.
+        if is_local(relay.url()) && !is_local(&self.network.relay.url) {
+            return pending().await;
+        }
         let saved = store.relay(self.host, &self.key).ok().flatten();
         let save = || store.save_relay(self.host, &self.key, &relay);
         let network = self.network.through(&relay);
@@ -372,14 +379,23 @@ fn was_denied(conn: &Connection) -> bool {
 pub(crate) struct Requests {
     link: watch::Receiver<Option<Arc<Live>>>,
     wake: Arc<Notify>,
+    /// Kde najít název, který poskytovateli dal uživatel. Dočasné připojení ho nemá.
+    names: Option<(ClientStore, EndpointId)>,
 }
 
 impl Requests {
     async fn answer(self, request: Request<Incoming>) -> Result<Answer, Refusal> {
         // Hostitel to kontroluje také, ale webová stránka se nemá dostat ani k němu.
         refuse_browsers(request.headers())?;
+        let is_list = is_list(&request);
+        let names = self.names.clone().filter(|_| is_list);
         let connection = self.connection().await.ok_or_else(Refusal::unreachable)?;
-        forward(&connection, request).await
+        let answer = forward(&connection, request).await?;
+        if !is_list || !answer.status().is_success() {
+            return Ok(answer);
+        }
+        let source = names.and_then(|(store, device)| store.name_of(device));
+        adapt_list(answer, |models| name_source(models, source.as_deref())).await
     }
 
     /// Zkrátí čekání na další pokus o spojení.

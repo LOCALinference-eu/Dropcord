@@ -7,10 +7,10 @@ By default a provider shares one model under one fixed name, `auto`. It means **
 | Where | What you see |
 |---|---|
 | Dropcord window | the real name, for example `flash-next` |
-| OpenCode | provider **Dropcord**, model **auto (flash-next)** |
+| OpenCode | **flash-next (Tom)**, the real name and [whose it is](providers.md#names) |
 | OpenCode settings and commands | `dropcord/auto` |
-| Codex, Claude Code | `auto` |
-| Any other app | `auto`, some apps also show the real name |
+| Codex, Claude Code | `auto`. Claude Code also shows **Dropcord (Tom)** in `/model` |
+| Any other app | `auto`, some apps show **flash-next (Tom)** |
 
 You set up an app once. When the provider loads a different model, the name `auto` stays and nothing has to be set up again.
 

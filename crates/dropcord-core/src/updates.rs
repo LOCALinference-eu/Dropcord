@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use tokio::time::sleep;
 
 use crate::{
-    Release, Result, changelog,
+    Error, Release, Result, changelog,
     file::JsonFile,
     network::{authorities, env, proxy},
 };
@@ -20,6 +20,8 @@ const MAX_ANSWER: usize = 4096;
 
 /// O tolik nejvýš zdrží příkaz `status`, když web neodpovídá.
 const TIMEOUT: Duration = Duration::from_secs(2);
+/// Na výsledek se uživatel dívá, ale chce ho.
+const ASKED_TIMEOUT: Duration = Duration::from_secs(10);
 /// Na kontrolu na pozadí nikdo nečeká.
 const BACKGROUND_TIMEOUT: Duration = Duration::from_secs(20);
 
@@ -136,6 +138,13 @@ impl Updates {
         ask(ADDRESS, TIMEOUT).await.ok().flatten()
     }
 
+    /// Zeptá se na přání uživatele, i když je pravidelná kontrola vypnutá. Na rozdíl od
+    /// [`Updates::check`] rozliší, že novější verze není a že se to nepodařilo zjistit.
+    pub async fn check_now(&self) -> Result<Option<Update>> {
+        let answer = fetch(ADDRESS, ASKED_TIMEOUT).await.ok().flatten();
+        answer.and_then(|answer| compare(&answer, CURRENT)).ok_or(Error::NoAnswerFromWeb)
+    }
+
     /// Ptá se po spuštění a potom jednou denně. Samo neskončí.
     pub async fn follow(&self, report: impl Fn(Option<Update>)) {
         loop {
@@ -161,6 +170,14 @@ async fn ask(
     address: &str,
     timeout: Duration,
 ) -> Result<Option<Update>, Box<dyn std::error::Error + Send + Sync>> {
+    Ok(fetch(address, timeout).await?.and_then(|answer| newer(&answer, CURRENT)))
+}
+
+/// Obsah souboru s číslem nejnovější verze. `None`, když web místo něj poslal něco jiného.
+async fn fetch(
+    address: &str,
+    timeout: Duration,
+) -> Result<Option<Vec<u8>>, Box<dyn std::error::Error + Send + Sync>> {
     let url = Url::parse(address)?;
     let client = web_client(&url, Policy::none())?.timeout(timeout).build()?;
     let mut response = client.get(url).send().await?;
@@ -174,7 +191,7 @@ async fn ask(
             return Ok(None);
         }
     }
-    Ok(newer(&body, CURRENT))
+    Ok(Some(body))
 }
 
 /// Připojení k webu se stejnými pravidly pro proxy a certifikáty, jaká má zbytek programu.
@@ -201,11 +218,16 @@ struct Newest {
 }
 
 fn newer(answer: &[u8], current: &str) -> Option<Update> {
+    compare(answer, current).flatten()
+}
+
+/// Vnější `None` znamená, že odpovědi nerozumíme, vnitřní, že novější verze není.
+fn compare(answer: &[u8], current: &str) -> Option<Option<Update>> {
     let Newest { version, notes, oldest_safe } = serde_json::from_slice(answer).ok()?;
     let current = numbers(current)?;
     let safety = current < numbers(&oldest_safe)?;
     let notes = our_page(&notes)?;
-    (numbers(&version)? > current).then_some(Update { version, notes, safety })
+    Some((numbers(&version)? > current).then_some(Update { version, notes, safety }))
 }
 
 /// Přesně tři čísla oddělená tečkou, nic jiného nevydáváme.
@@ -278,6 +300,9 @@ mod tests {
             assert_eq!(newer(answer("9.0.0", NOTES, version).as_bytes(), "0.1.0"), None);
         }
         assert_eq!(newer(b"<html>", "0.1.0"), None);
+        // Kdo se ptá tlačítkem, má poznat neúspěch od toho, že novější verze není.
+        assert_eq!(compare(b"<html>", "0.1.0"), None);
+        assert_eq!(compare(answer("0.1.0", NOTES, "0.1.0").as_bytes(), "0.1.0"), Some(None));
         assert_eq!(newer(br#"{"version": null}"#, "0.1.0"), None);
     }
 

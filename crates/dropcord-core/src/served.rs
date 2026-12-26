@@ -3,7 +3,7 @@
 use std::{net::SocketAddr, time::Duration};
 
 use http_body_util::{BodyExt, Empty, Limited};
-use hyper::{Request, body::Bytes, header::HOST};
+use hyper::{Method, Request, Response, body::Bytes, header::HOST};
 use hyper_util::rt::TokioIo;
 use iroh::endpoint::Connection;
 use serde_json::Value;
@@ -14,8 +14,8 @@ use tokio::{
 };
 
 use crate::{
-    Allowance, Slowed,
-    gateway::{LIMITS_PATH, USAGE_PATH},
+    Allowance, Models, Slowed,
+    gateway::{Answer, LIMITS_PATH, Refusal, USAGE_PATH, full},
     history::Days,
     models::context,
     pairing::is_deceptive,
@@ -67,6 +67,43 @@ impl ServedModel {
             efforts: efforts.into_iter().flatten().filter_map(text).collect(),
             default_effort: text(&reasoning["default_effort"]),
         })
+    }
+}
+
+/// Ptá se aplikace na seznam modelů?
+pub(crate) fn is_list<B>(request: &Request<B>) -> bool {
+    request.method() == Method::GET && request.uri().path() == "/v1/models"
+}
+
+/// Upraví seznam modelů od poskytovatele, než ho dostane místní aplikace.
+pub(crate) async fn adapt_list(
+    answer: Answer,
+    adapt: impl FnOnce(&mut Vec<Value>),
+) -> Result<Answer, Refusal> {
+    let (head, body) = answer.into_parts();
+    let body = Limited::new(body, MAX_LIST).collect().await;
+    let body = body.map_err(|_| Refusal::unreachable())?.to_bytes();
+    let mut list: Value = serde_json::from_slice(&body).map_err(|_| Refusal::unreachable())?;
+    if let Some(models) = list["data"].as_array_mut() {
+        adapt(models);
+    }
+    Ok(Response::from_parts(head, full(list.to_string().into())))
+}
+
+/// Dá modelům název pro člověka: skutečný model a v závorce od koho je. Řada aplikací ukazuje
+/// jen název, takže by se modely od různých lidí nedaly rozeznat. `id` zůstává, podle něj si
+/// aplikace pamatují výběr.
+pub(crate) fn name_source(models: &mut [Value], source: Option<&str>) {
+    for model in models.iter_mut().filter(|model| model.is_object()) {
+        let own = |field: &str| text(&model[field]);
+        let name = match model["id"] == Models::AUTO {
+            true => own("root"),
+            false => own("name").or_else(|| own("id")),
+        };
+        if let Some(name) = name {
+            let source = source.map(|source| format!(" ({source})")).unwrap_or_default();
+            model["name"] = format!("{name}{source}").into();
+        }
     }
 }
 
@@ -204,5 +241,21 @@ mod tests {
         assert_eq!(read_offer(true, &json!({"data": [{"id": 1}]})), Offer::Unknown);
         let refused = json!({"error": {"message": "pozastaveno\u{1b}[31m\n"}});
         assert_eq!(read_offer(false, &refused), Offer::Refused("pozastaveno[31m".into()));
+    }
+
+    #[test]
+    fn models_are_named_after_their_source() {
+        let mut models = vec![
+            json!({"id": "auto", "name": "auto (flash-next)", "root": "flash-next"}),
+            json!({"id": "maly", "root": "maly"}),
+            json!({"id": "auto"}),
+        ];
+        name_source(&mut models, Some("Tom"));
+        let names: Vec<_> = models.iter().map(|model| model["name"].as_str()).collect();
+        assert_eq!(names, [Some("flash-next (Tom)"), Some("maly (Tom)"), None]);
+        assert_eq!(models[0]["id"], "auto");
+        // Dočasné připojení bez uloženého názvu.
+        name_source(&mut models[1..2], None);
+        assert_eq!(models[1]["name"], "maly (Tom)");
     }
 }

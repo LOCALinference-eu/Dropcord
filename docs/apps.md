@@ -6,7 +6,7 @@ Every app talks to an address on its own computer, usually `http://127.0.0.1:114
 
 | Agent | File Dropcord adds | How you use the model |
 |---|---|---|
-| OpenCode 2 | `plugins/dropcord.js` | `/models`, then **auto** under the name of the provider |
+| OpenCode 2 | `plugins/dropcord.js` | `/models`, then the model with the name of the provider, for example **flash-next (Tom)** |
 | Codex | `dropcord.config.toml` | `codex --profile dropcord` |
 | Claude Code | `dropcord.json` | `claude --settings "<path to the file>"` |
 
@@ -26,9 +26,9 @@ The file goes to the settings folder of the agent:
 
 ## OpenCode
 
-- **Provider:** Dropcord with the name of the person or computer, for example **Dropcord: Tom**. In settings `dropcord` for the first one, `dropcord-office` and so on for the next ones.
-- **Model:** `auto` with the real name in brackets, in settings and commands `dropcord/auto`.
-- **Before the first connection** only `auto` is shown. During an outage the last known name stays.
+- **Model:** the real name and in brackets whose it is, for example **flash-next (Tom)**. The provider next to it is **Dropcord**. You can [rename the source](providers.md#renaming) at any time.
+- **In settings and commands:** `dropcord/auto` for the first provider, `dropcord-office/auto` and so on for the next ones. These never change, so the model you chose stays chosen.
+- **Before the first connection** you see **Shared model (Tom)**. During an outage the last known name stays.
 - **Default model:** Dropcord does not change it. To start with the shared model, choose it in `/models` or run `opencode run -m dropcord/auto "<task>"`.
 - **Versions:** OpenCode 2 is required. Version 1 would stop working with the file, so Dropcord refuses to connect it.
 - **If the model is not in the list,** restart OpenCode after connecting.
@@ -36,6 +36,7 @@ The file goes to the settings folder of the agent:
 ## Codex
 
 - The file is a separate profile. Plain `codex` works as before, with your account.
+- Codex cannot show the real name of the model or whose it is. In `/status` you see the model `auto` and the provider from the command, for example `dropcord-office`.
 - Codex says it has **no metadata for the model auto**. That is expected, the context length is in the profile.
 - Web search is off in this profile, because it would have to run on the provider's computer.
 - It needs a Codex version that knows profile files, at least 0.134. If it does not know the profile, update it.
@@ -44,7 +45,7 @@ The file goes to the settings folder of the agent:
 ## Claude Code
 
 - The file is used only with `--settings`. Plain `claude` works as before, with your account.
-- All model choices inside it (Opus, Sonnet, Haiku and subagents) lead to `auto`.
+- All model choices inside it (Opus, Sonnet, Haiku and subagents) lead to the shared model. In `/model` they are called **Dropcord (Tom)**.
 - The **cost it shows is not real**. Nobody bills you for a shared model.
 - Anthropic [does not support](https://code.claude.com/docs/en/llm-gateway) Claude Code with other models. It works in our tests, but an update may break it.
 - It needs a model with a context of at least 64K tokens and an engine that supports the Messages interface.
@@ -57,7 +58,7 @@ Look for a provider called OpenAI-compatible, custom or local.
 | Setting | Value |
 |---|---|
 | Base URL | the address from the window. If the app adds `/v1` itself, leave it out |
-| Model | `auto` |
+| Model | `auto`. Apps that load the list of models by themselves can show it as `flash-next (Tom)` |
 | API key | any text, it is not checked and never leaves your computer |
 | Context length | the number shown next to the model |
 

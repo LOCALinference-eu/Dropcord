@@ -302,9 +302,13 @@ impl HostStore {
         change: impl FnOnce(&mut Option<HostSettings>) -> Result<R>,
     ) -> Result<R> {
         self.settings().update(|settings| {
+            let before = settings.as_ref().map(|settings| settings.name.clone());
             let result = change(settings)?;
             if let Some(settings) = settings {
-                check_name(&settings.name)?;
+                // Dříve uložený název, který by dnes neprošel, nesmí bránit jiným změnám.
+                if before.as_ref() != Some(&settings.name) {
+                    check_name(&settings.name)?;
+                }
                 settings.relay.check()?;
                 let now = now();
                 settings.invites.retain(|invite| invite.expires + SHOW_EXPIRED > now);

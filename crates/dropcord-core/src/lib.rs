@@ -86,8 +86,10 @@ pub enum Error {
     NotConfigured,
     #[error("sharing with these settings is already running")]
     AlreadyRunning,
-    #[error("cannot use the name {0:?}, it must have 1 to 64 characters and no control characters")]
+    #[error("cannot use the name {0:?}, it must have 1 to 64 characters and no hidden characters")]
     Name(String),
+    #[error("our website did not answer, check your internet connection and try again")]
+    NoAnswerFromWeb,
     #[error("the name {0:?} is already used")]
     NameTaken(String),
     #[error("there is nothing named {0:?}")]

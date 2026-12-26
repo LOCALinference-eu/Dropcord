@@ -65,6 +65,7 @@ fn main() {
             commands::read_link,
             commands::connect,
             commands::forget,
+            commands::rename,
             commands::set_backup,
             commands::forget_old_relay,
             commands::connect_agent,
@@ -74,6 +75,7 @@ fn main() {
             commands::open_own_relay,
             commands::open_notes,
             commands::check_updates,
+            commands::check_now,
             commands::set_notices,
             commands::install_update,
             commands::whats_new,
@@ -149,6 +151,7 @@ pub fn open_window(app: &AppHandle) {
             Ok(window) => {
                 show_in_dock(&app, true);
                 let _ = window.set_focus();
+                app.state::<&'static App>().check_on_open().await;
             }
             Err(err) => eprintln!("cannot open the window: {err}"),
         }

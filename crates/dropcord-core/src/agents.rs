@@ -93,6 +93,7 @@ impl Agent {
                 let file = include_str!("agents/codex.toml")
                     .replace("BASE_URL", &base)
                     .replace("PROFILE", id)
+                    .replace("\"PROVIDER_NAME\"", &shown(name).to_string())
                     .replace("CONTEXT", &context.to_string());
                 format!("{addr}\n{file}")
             }
@@ -102,11 +103,22 @@ impl Agent {
                 let file = include_str!("agents/claude.json")
                     .replace("ROOT_URL", &format!("http://{addr}"))
                     .replace("\"CONTEXT\"", &format!("\"{context}\""))
+                    .replace("\"PROVIDER_NAME\"", &shown(name).to_string())
                     .replace("\"OUTPUT\"", &format!("\"{}\"", (context / 4).min(32_000)));
                 format!("{addr}\",\n{file}")
             }
         };
         format!("{}{} {content}", self.header(), checksum(&content))
+    }
+
+    /// Délka kontextu zapsaná v souboru. Plugin pro OpenCode ji nemá, čte ji průběžně.
+    fn context(self, content: &str) -> Option<u64> {
+        let (_, rest) = content.split_once(match self {
+            Self::OpenCode => return None,
+            Self::Codex => "\nmodel_context_window = ",
+            Self::ClaudeCode => "\"CLAUDE_CODE_MAX_CONTEXT_TOKENS\": \"",
+        })?;
+        rest.split(|c: char| !c.is_ascii_digit()).next()?.parse().ok()
     }
 
     /// Adresa ze souboru, pokud je přesně takový, jak ho zapsala některá verze Dropcordu.
@@ -273,11 +285,24 @@ impl AgentSettings {
 
     /// Po výměně modelu upraví agentům napojeným na `addr` délku kontextu a název.
     pub fn keep_current(addr: SocketAddr, name: &str, context: Option<u64>) -> Result<()> {
+        Self::refresh(addr, name, |_| context)
+    }
+
+    /// Ukáže agentům nový název poskytovatele. Označení a tím i výběr zůstává.
+    pub(crate) fn rename(addr: SocketAddr, name: &str) -> Result<()> {
+        Self::refresh(addr, name, |connection| connection.agent.context(&connection.content))
+    }
+
+    fn refresh(
+        addr: SocketAddr,
+        name: &str,
+        context: impl Fn(&Connection) -> Option<u64>,
+    ) -> Result<()> {
         for settings in Agent::ALL.into_iter().filter_map(Self::find) {
             // Cizí nebo upravený soubor není naše věc.
             for (_, found) in settings.read().unwrap_or_default() {
                 let Some(connection) = found.filter(|found| found.addr == addr) else { continue };
-                let new = settings.agent.write(&connection.id, name, addr, context);
+                let new = settings.agent.write(&connection.id, name, addr, context(&connection));
                 if connection.content != new {
                     Connection { content: new, ..connection }.save()?;
                 }
@@ -388,6 +413,11 @@ impl Connection {
         };
         write().map_err(|err| failed(&self.file, &err))
     }
+}
+
+/// Jak se poskytovatel jmenuje v agentovi, který neumí ukázat název modelu.
+fn shown(name: &str) -> serde_json::Value {
+    format!("Dropcord ({name})").into()
 }
 
 /// Název poskytovatele zkrácený na znaky, které jdou do názvu souboru i do příkazu.
@@ -552,6 +582,15 @@ mod tests {
         assert_eq!(env["CLAUDE_CODE_MAX_CONTEXT_TOKENS"], "262144");
         assert_eq!(env["CLAUDE_CODE_MAX_OUTPUT_TOKENS"], "32000");
         assert_eq!(read(None)["env"]["CLAUDE_CODE_MAX_OUTPUT_TOKENS"], "8192");
+    }
+
+    #[test]
+    fn source_is_named_and_the_context_can_be_read_back() {
+        for agent in [Agent::Codex, Agent::ClaudeCode] {
+            let file = agent.write(FIRST, "Tom \"T\"", addr(11435), Some(262_144));
+            assert!(file.contains("\"Dropcord (Tom \\\"T\\\")\""), "{file}");
+            assert_eq!(agent.context(&file), Some(262_144));
+        }
     }
 
     #[test]

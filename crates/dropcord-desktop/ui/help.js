@@ -48,6 +48,11 @@ export const HELP = {
     ["Keep Dropcord running", "Your apps need it. You can close this window, but do not choose Quit and disconnect."],
     ["Milliseconds", "The way to their computer and back. If it is low, slow answers mean a busy model."],
   ]],
+  rename: ["Renaming", [
+    ["Where the name shows", "In this window and in your apps, usually in brackets after the model, for example flash-next (Tom)."],
+    ["When you can change it", "At any time. The connection stays, and so does the model you chose in your app. The new name shows there within about 10 seconds, in Claude Code the next time you start it. Codex cannot show it."],
+    ["Who sees it", "Only you. The person who shares the model does not learn it."],
+  ]],
   backup: ["Automatic switching", [
     ["How it works", "Apps use one address for several providers. The first one in your order that can answer gets the request, for example when the others are off, paused or over a limit."],
     ["Who can read it", "Whoever answers. That is why nobody is added until you choose them."],
@@ -119,9 +124,9 @@ export const HELP = {
     ["Which engines", "The engine must report what it is doing. Basalt does. With an engine that does not, nobody waits."],
   ]],
   updates: ["Check for new versions", [
-    ["What happens", "After it starts and then once a day, Dropcord asks our website for the number of the newest version. It sends nothing about you, but the website sees your IP address, like with any visit."],
+    ["What happens", "After it starts, once a day and when you open this window, Dropcord asks our website for the number of the newest version. It sends nothing about you, but the website sees your IP address, like with any visit."],
     ["When there is a new one", "You see it at the top of this window. Update now downloads it from GitHub, checks our signature, lets answers in progress finish and starts the new version. Nothing is downloaded or installed until you click. If the button is missing, download the new version from our website."],
-    ["If it is off", "Dropcord never asks. Then look at our website from time to time, a new version may fix a security problem."],
+    ["If it is off", "Dropcord asks only when you choose Check for updates at the bottom of Settings. Do it from time to time, a new version may fix a security problem."],
   ]],
 
   notices: ["Notifications", [
@@ -198,7 +203,7 @@ export const HELP = {
   opencode: ["OpenCode", [
     ["What it is", "An app that writes and edits code with an AI model. It is also a simple way to just chat with the model."],
     ["What Connect does", "It adds one small file to OpenCode with the shared model. Your own settings and other models stay as they are, also those from other people. You need OpenCode 2, older versions do not work."],
-    ["How the model looks there", "Each person has their own group, for example Dropcord: Tom. The model in it is auto, with its real name in brackets."],
+    ["How the model looks there", "Its real name, with the person who shares it in brackets, for example flash-next (Tom). To change the name in brackets, choose Rename in the menu at the model."],
     ["When you disconnect", "Only this model is removed. Everything else in OpenCode stays."],
   ]],
   codex: ["Codex", [

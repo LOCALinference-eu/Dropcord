@@ -4,7 +4,11 @@
 //! [`Snapshot`] a volá příkazy, takže může kdykoli zmizet.
 
 use std::{
-    collections::BTreeMap, net::SocketAddr, path::PathBuf, sync::Mutex as StdMutex, time::Duration,
+    collections::BTreeMap,
+    net::SocketAddr,
+    path::PathBuf,
+    sync::Mutex as StdMutex,
+    time::{Duration, Instant},
 };
 
 use dropcord_core::{
@@ -24,6 +28,8 @@ use crate::{
 
 /// Jak často se zkouší spustit to, co spustit nešlo, například kvůli obsazenému portu.
 const RETRY: Duration = Duration::from_secs(5);
+/// Jak dlouho po dotazu na novou verzi se otevření okna už znovu neptá.
+const ASK_AGAIN: Duration = Duration::from_secs(5 * 60);
 
 pub struct App {
     pub host: HostStore,
@@ -32,6 +38,8 @@ pub struct App {
     pub updates: Updates,
     update: StdMutex<Option<Update>>,
     updating: StdMutex<Option<Step>>,
+    /// Kdy se okno naposledy zeptalo na novou verzi.
+    asked: StdMutex<Instant>,
     news: StdMutex<News>,
     running: Mutex<Running>,
     /// Probudí toho, kdo zveřejňuje stav.
@@ -48,6 +56,26 @@ struct Running {
     backup_error: Option<String>,
 }
 
+impl Running {
+    /// Spojení si po přejmenování poskytovatele nechá, i když ho přejmenovala příkazová řádka.
+    /// Vrátí, zda se něco změnilo.
+    fn follow_names(&mut self, hosts: &BTreeMap<String, SavedHost>) -> bool {
+        let current = |client: &Client| {
+            let id = Some(client.id());
+            hosts.iter().find(|(_, saved)| saved.device() == id).map(|(name, _)| name.clone())
+        };
+        let mut changed = false;
+        let clients = std::mem::take(&mut self.clients).into_iter().map(|(name, client)| {
+            let new = current(&client).unwrap_or_else(|| name.clone());
+            changed |= new != name;
+            (new, client)
+        });
+        self.clients = clients.collect();
+        self.client_errors.retain(|name, _| hosts.contains_key(name));
+        changed
+    }
+}
+
 impl App {
     pub fn new(dir: PathBuf) -> Self {
         let (host, clients, updates) =
@@ -62,6 +90,8 @@ impl App {
             updates,
             update: StdMutex::default(),
             updating: StdMutex::default(),
+            // Po spuštění se ptá `follow_updates`.
+            asked: StdMutex::new(Instant::now()),
             news: StdMutex::new(news),
             running: Mutex::default(),
             changed: Notify::new(),
@@ -79,15 +109,32 @@ impl App {
         Ok(())
     }
 
+    /// Uživatel se ptá tlačítkem, i když má pravidelnou kontrolu vypnutou.
+    pub async fn check_now(&self) -> Result<Option<Update>> {
+        *self.asked.lock().expect("zámek nikdo neopustí v chybě") = Instant::now();
+        let update = self.updates.check_now().await?;
+        self.set_update(update.clone());
+        Ok(update)
+    }
+
+    /// Uživatel otevřel okno, a tak je dobré vědět o nové verzi hned. Při častém otevírání se
+    /// web zbytečně neptá.
+    pub async fn check_on_open(&self) {
+        let recent = self.asked.lock().expect("zámek nikdo neopustí v chybě").elapsed();
+        if self.updates.enabled() && recent >= ASK_AGAIN {
+            // Nedostupný web nic nemění, platí poslední známý stav.
+            let _ = self.check_now().await;
+        }
+    }
+
     fn set_update(&self, update: Option<Update>) {
         *self.update.lock().expect("zámek nikdo neopustí v chybě") = update;
         self.changed.notify_one();
     }
 
-    /// Známá novější verze. Po vypnutí kontroly se už nepřipomíná.
+    /// Známá novější verze. Vypnutí kontroly ji zapomene, dokud se uživatel nezeptá sám.
     pub fn update(&self) -> Option<Update> {
-        let update = self.update.lock().expect("zámek nikdo neopustí v chybě").clone();
-        update.filter(|_| self.updates.enabled())
+        self.update.lock().expect("zámek nikdo neopustí v chybě").clone()
     }
 
     /// `false`, když aktualizace už běží.
@@ -158,16 +205,19 @@ impl App {
             changed |= running.host_error != error;
             running.host_error = error;
         }
-        for (name, saved) in self.clients.hosts().unwrap_or_default() {
+        let hosts = self.clients.hosts().unwrap_or_default();
+        changed |= running.follow_names(&hosts);
+        for (name, saved) in hosts {
             if running.clients.contains_key(&name) {
                 continue;
             }
             let error = match self.start_client(&saved).await {
                 Ok(client) => {
                     self.watch(client.status());
+                    let addr = client.local_addr();
                     keep_agents_current(
-                        client.local_addr(),
-                        name.clone(),
+                        addr,
+                        move || self.clients.name_at(addr).ok()?,
                         client.status(),
                         |status| match &status.offer {
                             Offer::Model(model) => Some(model.context),
@@ -211,7 +261,7 @@ impl App {
                 self.watch(backup.status());
                 keep_agents_current(
                     backup.local_addr(),
-                    SWITCHING.to_owned(),
+                    || Some(SWITCHING.to_owned()),
                     backup.status(),
                     |status| status.model.as_ref().map(|model| model.context),
                 );
@@ -253,6 +303,14 @@ impl App {
         }
         self.start_missing().await;
         self.changed.notify_one();
+    }
+
+    /// Přejmenuje poskytovatele bez přerušení spojení.
+    pub async fn rename_client(&'static self, name: &str, new: &str) -> Result<()> {
+        self.clients.rename(name, new)?;
+        self.start_missing().await;
+        self.changed.notify_one();
+        Ok(())
     }
 
     pub async fn forget_client(&'static self, name: &str) -> Result<()> {
@@ -775,11 +833,11 @@ impl AgentView {
     }
 }
 
-/// Po výměně modelu upraví agentům napojeným na `addr` délku kontextu a název. `context` ji přečte ze
-/// stavu, `None` znamená, že model teď není.
+/// Po výměně modelu upraví agentům napojeným na `addr` délku kontextu a název. Ten se může
+/// za běhu změnit. `context` přečte délku ze stavu, `None` znamená, že model teď není.
 fn keep_agents_current<T: Send + Sync + 'static>(
     addr: SocketAddr,
-    name: String,
+    name: impl Fn() -> Option<String> + Send + 'static,
     mut status: watch::Receiver<T>,
     context: fn(&T) -> Option<Option<u64>>,
 ) {
@@ -788,7 +846,7 @@ fn keep_agents_current<T: Send + Sync + 'static>(
             let known = context(&status.borrow_and_update());
             if let Some(context) = known {
                 // Nejde-li soubor zapsat, zůstane v něm poslední známá délka.
-                let _ = AgentSettings::keep_current(addr, &name, context);
+                let _ = name().map(|name| AgentSettings::keep_current(addr, &name, context));
             }
             if status.changed().await.is_err() {
                 return;

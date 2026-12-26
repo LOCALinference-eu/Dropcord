@@ -110,7 +110,7 @@ async fn provider_changes_the_model_and_clients_do_nothing() {
     assert_eq!(refused.status, 503);
     assert!(refused.text.contains("model_not_loaded"), "{}", refused.text);
     let list = get(setup.addr(), "/v1/models").await;
-    assert!(list.status == 200 && list.text.ends_with(r#""data":[]}"#), "{}", list.text);
+    assert!(list.status == 200 && list.text.contains(r#""data":[]"#), "{}", list.text);
     assert_eq!(setup.engine.count(), count);
     assert_eq!(setup.wait_idle().await.requests, 2);
 }
@@ -182,9 +182,17 @@ async fn web_pages_cannot_use_the_local_port() {
     ] {
         assert_eq!(raw(addr, &head, body).await.status, status, "{head}");
     }
-    assert_eq!(setup.engine.count(), 0);
+    // Obrázek na cizí stránce, `Origin` v něm není.
+    for (site, status) in
+        [("cross-site", 403), ("same-site", 403), ("none", 200), ("same-origin", 200)]
+    {
+        let head = format!("GET /v1/models HTTP/1.1\r\nhost: {addr}\r\nsec-fetch-site: {site}");
+        assert_eq!(raw(addr, &head, b"").await.status, status, "{site}");
+    }
+    let count = setup.engine.count();
     let localhost = format!("{line}\r\nhost: localhost:{}\r\n{json}; charset=utf-8", addr.port());
     assert_eq!(raw(addr, &localhost, body).await.status, 200);
+    assert_eq!(setup.engine.count(), count + 1);
 }
 
 #[tokio::test]

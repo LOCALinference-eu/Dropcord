@@ -367,6 +367,11 @@ pub async fn forget(core: State<'_, &'static App>, name: String) -> Answer {
 }
 
 #[tauri::command]
+pub async fn rename(core: State<'_, &'static App>, name: String, new: String) -> Answer {
+    core.rename_client(&name, new.trim()).await.map_err(text)
+}
+
+#[tauri::command]
 pub async fn set_backup(core: State<'_, &'static App>, order: Vec<String>) -> Answer {
     core.set_backup(order).await.map_err(text)
 }
@@ -438,6 +443,12 @@ pub fn open_notes(core: State<'_, &'static App>) -> Answer {
 #[tauri::command]
 pub async fn check_updates(core: State<'_, &'static App>, enabled: bool) -> Answer {
     core.check_updates(enabled).await.map_err(text)
+}
+
+/// Vrátí číslo novější verze, nebo `None`, když je tato nejnovější.
+#[tauri::command]
+pub async fn check_now(core: State<'_, &'static App>) -> Answer<Option<String>> {
+    Ok(core.check_now().await.map_err(text)?.map(|update| update.version))
 }
 
 #[tauri::command]

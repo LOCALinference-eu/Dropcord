@@ -96,6 +96,28 @@ async fn link_pairs_one_device_and_the_pairing_lasts() {
 }
 
 #[tokio::test]
+async fn apps_see_whose_model_it_is_and_a_new_name_at_once() {
+    let setup = Setup::new().await;
+    let _host = setup.host().await;
+    setup.pair(&setup.invite("petr", everything())).await.unwrap();
+    let client = setup.connect("Hostitel").await;
+    let model = async || {
+        let list = get(client.local_addr(), "/v1/models").await;
+        let list: serde_json::Value =
+            serde_json::from_str(list.text.split_once("\r\n\r\n").unwrap().1).unwrap();
+        let auto = list["data"].as_array().unwrap().iter().find(|model| model["id"] == "auto");
+        let auto = auto.unwrap().clone();
+        (auto["name"].as_str().unwrap().to_owned(), auto["root"].as_str().unwrap().to_owned())
+    };
+
+    let (name, root) = model().await;
+    assert_eq!(name, format!("{root} (Hostitel)"));
+    setup.clients.rename("Hostitel", "Práce").unwrap();
+    assert_eq!(model().await, (format!("{root} (Práce)"), root));
+    assert_eq!(chat(client.local_addr(), "maly").await.status, 200);
+}
+
+#[tokio::test]
 async fn sandbox_link_works_again_until_the_device_is_removed() {
     let setup = Setup::new().await;
     let host = setup.host().await;

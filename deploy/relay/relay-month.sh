@@ -1,6 +1,6 @@
 #!/bin/sh
 # Měsíční strop přenesených dat celého serveru. Po jeho překročení se do konce měsíce
-# všechna spojení zpomalí na 100 kB/s na adresu. Spouští relay-month.timer.
+# všechna spojení zpomalí na 50 kB/s na adresu. Spouští relay-month.timer.
 set -eu
 LIMIT_GB=2000
 card=$(ip -4 route show default | sed -n 's/.* dev \([^ ]*\).*/\1/p' | head -1)
