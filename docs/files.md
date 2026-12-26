@@ -58,7 +58,13 @@ All files are on the [download page](https://dropcord.localinference.eu/download
 - **Mac:** open the downloaded file and drag Dropcord to Applications. Open it there. When macOS says that it could not verify it, click **Done**. Then go to **System Settings**, **Privacy & Security**, scroll down, click **Open Anyway** and confirm with your password. macOS asks again after each new version you download.
 - **Ubuntu and Debian:** `sudo apt install ./dropcord_*.deb`.
 - **Fedora:** `sudo dnf install ./dropcord-*.rpm`. **openSUSE:** `sudo zypper install --allow-unsigned-rpm ./dropcord-*.rpm`.
-- **Other Linux and servers:** the `dropcord` command without a window. It is one file that needs no other packages.
+- **Other Linux, servers, containers and sandboxes:** the `dropcord` command without a window. It is one file that needs no other packages.
+
+To install without a browser, open **Or install it from a terminal** under your system on the [download page](https://dropcord.localinference.eu/download/). For a container or sandbox, also on a Mac, it is this one command:
+
+```
+curl -fsSL https://github.com/LOCALinference-eu/Dropcord/releases/latest/download/dropcord-linux-$(uname -m).tar.gz | tar -xz -C /usr/local/bin --strip-components=1 dropcord-linux-$(uname -m)/dropcord
+```
 
 If Windows says that **Smart App Control** blocked the program, there is no button to allow it. Use another computer, or ask your administrator. Turning this protection off lowers the security of the whole computer.
 
