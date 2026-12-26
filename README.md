@@ -44,6 +44,7 @@ Think of it as an extension cord for local AI. One computer runs the model, the 
 - **Limits for each device:** tokens per day, requests per minute, length of an answer, requests at once, and the day when the access ends.
 - **Usage statistics** by model and by device, kept only on your computers.
 - **Request queue**, so that several people can share one GPU fairly.
+- **Models from several people side by side**, each under its own name.
 - **Automatic switching** to another provider when one is not available. You choose who is in the order.
 - **Only the loaded model is shared.** Nobody can load, delete or change your models, or reach anything else on your network.
 - **Pause at any time**, share only at certain hours, and pause automatically on battery.
@@ -92,7 +93,7 @@ Dropcord connects these agents to the shared model by adding one separate file. 
 
 | Agent | Connect it | Use the model |
 |---|---|---|
-| [OpenCode 2](https://dropcord.localinference.eu/opencode-local-llm/) | `dropcord configure opencode` | `/models`, then **auto** from Dropcord |
+| [OpenCode 2](https://dropcord.localinference.eu/opencode-local-llm/) | `dropcord configure opencode` | `/models`, then **auto** under the name of the provider |
 | [Codex](https://dropcord.localinference.eu/codex-claude-code-local-llm/) | `dropcord configure codex` | `codex --profile dropcord` |
 | [Claude Code](https://dropcord.localinference.eu/codex-claude-code-local-llm/) | `dropcord configure claude` | `claude --settings "<path to the file>"` |
 
@@ -208,7 +209,7 @@ Yes. The app is under the MIT license, and there is no price per token, because 
 
 ## Status
 
-The current version is 0.2.0, see [what is new](CHANGELOG.md). It has been tested on Windows with Basalt, OpenCode 2, Codex and Claude Code. The Mac and Linux apps passed automatic tests, but nobody has used them for long. If something does not work, please [open an issue](https://github.com/LOCALinference-eu/Dropcord/issues).
+The current version is 0.2.1, see [what is new](CHANGELOG.md). It has been tested on Windows with Basalt, OpenCode 2, Codex and Claude Code. The Mac and Linux apps passed automatic tests, but nobody has used them for long. If something does not work, please [open an issue](https://github.com/LOCALinference-eu/Dropcord/issues).
 
 It runs on Windows 10 or newer, macOS 11 or newer, Ubuntu 22.04 or newer, Debian 12 or newer, Fedora and openSUSE, on Intel, AMD and ARM processors. The command without a window runs on any Linux.
 

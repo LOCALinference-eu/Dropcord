@@ -22,15 +22,25 @@ A provider is saved under the name of their computer. If the name is already tak
 - Your apps cannot see whose model it is, only the address differs.
 - Dropcord does not check whether it is really the same model. [Nobody can tell from the outside](models.md#is-it-really-that-model).
 
-## Which provider an agent uses
+## Several providers in one agent
 
-OpenCode, Codex and Claude Code can each be connected to **one provider at a time**. The window shows it as **used by OpenCode** under the model.
+OpenCode, Codex and Claude Code can use **all your providers side by side**. Open **Use in an app** at each provider you want there and click Connect. Connecting another one never replaces the previous ones.
 
-To switch, open **Use in an app** at the other provider and click Connect. The previous connection is replaced. On the command line it is `dropcord configure opencode <provider>`. Restart the agent afterwards.
+| Agent | How you tell the providers apart |
+|---|---|
+| OpenCode | `/models` shows each one under its own name, for example **Dropcord: Tom** and **Dropcord: Office**, even when both have the same model. The name is also next to the model you chose |
+| Codex | each provider has its own command, for example `codex --profile dropcord` and `codex --profile dropcord-office` |
+| Claude Code | each provider has its own command with its own settings file |
 
-Different agents can use different providers, for example OpenCode one and Codex another. In other apps you can add each provider separately, with its own address.
+- In commands, the first provider you connect is `dropcord` and the next ones have their name added, for example `dropcord-office`. These names do not change later.
+- When a provider loads a different model, only the name in brackets at that provider changes. OpenCode takes it over within about 10 seconds, the others stay as they are.
+- **Disconnect** removes only that one provider from the agent.
+- The window shows it as **used by OpenCode** under the model.
+- On the command line it is `dropcord configure opencode Office` and `dropcord unconfigure opencode Office`. Without a name, `unconfigure` removes all of them.
 
-An agent can also use [automatic switching](#automatic-switching) instead of one provider.
+In other apps you can add each provider separately, with its own address.
+
+[Automatic switching](#automatic-switching) is one more item in the same list.
 
 ## Automatic switching
 
@@ -43,7 +53,7 @@ To turn it on, you need at least two providers:
 - **In the window:** click **Switch automatically when one is not available**, tick the providers and move them into order.
 - **On the command line:** `dropcord backup "Office" "Home"`. Then `dropcord connect` without a name connects all of them, and `dropcord configure <app>` without a name uses the common address.
 
-Agents that were connected to one of the chosen providers move to the common address by themselves. When you turn switching off, they go back to the first provider in the order. Restart Codex and Claude Code after that, OpenCode too. In other apps enter the new address yourself.
+Agents that were connected to one of the chosen providers get **Automatic switching** as one more choice, the providers themselves stay there too. Choose it in OpenCode with `/models` under **Dropcord: Automatic switching**, for Codex and Claude Code the window shows its command. When you turn switching off, this choice disappears. An agent that would have none of the chosen providers left gets the first one. In other apps enter the new address yourself.
 
 ### When it switches
 
@@ -90,7 +100,7 @@ You lose nothing from the conversation, your app keeps it. Until the provider is
 
 ## Forgetting a provider
 
-**Forget** in the window removes the provider from this computer, also from automatic switching, and disconnects the agents that used it. If only one provider would be left in the order, switching turns off and its agents stay with that one. On the command line, `dropcord hosts --remove <name>` only tells you which agent still points there, and you disconnect it with `dropcord unconfigure`. The provider still sees your device in their list until they remove it. To come back, you need a new invite link.
+**Forget** in the window removes the provider from this computer, also from automatic switching, and disconnects the agents that used it. If only one provider would be left in the order, switching turns off and its agents stay with that one. On the command line, `dropcord hosts --remove <name>` does the same. The provider still sees your device in their list until they remove it. To come back, you need a new invite link.
 
 ## Usage
 

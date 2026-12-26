@@ -1,9 +1,10 @@
 //! Napojení kódovacích agentů na místní adresu klienta.
 //!
-//! Každému agentovi se zapisuje jediný vlastní soubor. Nastavení uživatele zůstává beze změny
-//! a vrácení je smazání toho souboru. OpenCode ho načítá samo a údaje o modelu čte průběžně,
-//! Codex a Claude Code ho použijí, jen když se jím spustí, a délku kontextu v něm obnovuje
-//! [`AgentSettings::keep_current`].
+//! Každé napojení je jeden vlastní soubor, takže agent může používat modely od víc
+//! poskytovatelů vedle sebe a připojení dalšího nic nepřepíše. Nastavení uživatele zůstává beze
+//! změny a vrácení je smazání toho souboru. OpenCode soubory načítá samo a údaje o modelu čte
+//! průběžně, Codex a Claude Code je použijí, jen když se jimi spustí, a délku kontextu v nich
+//! obnovuje [`AgentSettings::keep_current`].
 
 use std::{
     io::ErrorKind,
@@ -17,6 +18,12 @@ use sha2::{Digest, Sha256};
 use crate::{Error, Result, models::UNKNOWN_CONTEXT};
 
 const MARK: &str = "Created by Dropcord, do not edit. ";
+
+/// Označení prvního napojení. Další mají navíc název poskytovatele, například `dropcord-office`.
+const FIRST: &str = "dropcord";
+
+/// Jak se agentům představí společná adresa víc poskytovatelů.
+pub const SWITCHING: &str = "Automatic switching";
 
 /// Agent, kterého umíme napojit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -55,16 +62,39 @@ impl Agent {
         }
     }
 
-    fn write(self, addr: SocketAddr, context: Option<u64>) -> String {
+    /// Jak se jmenuje soubor napojení s označením `id`.
+    fn file(self, id: &str) -> String {
+        match self {
+            Self::OpenCode => format!("{id}.js"),
+            Self::Codex => format!("{id}.config.toml"),
+            Self::ClaudeCode => format!("{id}.json"),
+        }
+    }
+
+    /// Označení napojení podle názvu souboru. `None`, když podle názvu není náš.
+    fn id_of(self, file: &str) -> Option<&str> {
+        let id = file.strip_suffix(&self.file(""))?;
+        (id == FIRST || id.strip_prefix(FIRST)?.starts_with('-')).then_some(id)
+    }
+
+    fn write(self, id: &str, name: &str, addr: SocketAddr, context: Option<u64>) -> String {
         let context = context.unwrap_or(UNKNOWN_CONTEXT);
         let base = format!("http://{addr}/v1");
         let content = match self {
             Self::OpenCode => {
-                format!("{addr}\n{}", include_str!("agents/opencode.js").replace("BASE_URL", &base))
+                // Název určuje poskytovatel, proto se vkládá až nakonec a jako řetězec JSON.
+                let file = include_str!("agents/opencode.js")
+                    .replace("BASE_URL", &base)
+                    .replace("PROVIDER_ID", id)
+                    .replace("\"PROVIDER_NAME\"", &serde_json::Value::from(name).to_string());
+                format!("{addr}\n{file}")
             }
             Self::Codex => {
-                let file = include_str!("agents/codex.toml").replace("BASE_URL", &base);
-                format!("{addr}\n{}", file.replace("CONTEXT", &context.to_string()))
+                let file = include_str!("agents/codex.toml")
+                    .replace("BASE_URL", &base)
+                    .replace("PROFILE", id)
+                    .replace("CONTEXT", &context.to_string());
+                format!("{addr}\n{file}")
             }
             Self::ClaudeCode => {
                 // Bez délky by počítal s milionem tokenů. Na odpověď si nechává 32 000, což by
@@ -118,106 +148,255 @@ impl AgentSettings {
         Self { agent, dir: dir.into() }
     }
 
-    /// Soubor, který Dropcord spravuje.
-    pub fn file(&self) -> PathBuf {
-        self.dir.join(match self.agent {
-            Agent::OpenCode => "plugins/dropcord.js",
-            Agent::Codex => "dropcord.config.toml",
-            Agent::ClaudeCode => "dropcord.json",
-        })
+    /// Složka se soubory napojení.
+    fn folder(&self) -> PathBuf {
+        match self.agent {
+            Agent::OpenCode => self.dir.join("plugins"),
+            Agent::Codex | Agent::ClaudeCode => self.dir.clone(),
+        }
+    }
+
+    /// Všechna napojení. Soubor, který se jmenuje jako náš, ale Dropcord ho nevytvořil nebo ho
+    /// někdo upravil, je chyba.
+    pub fn connections(&self) -> Result<Vec<Connection>> {
+        self.read()?
+            .into_iter()
+            .map(|(path, found)| found.ok_or(Error::ForeignFile(path)))
+            .collect()
+    }
+
+    /// Napojení na `addr`.
+    pub fn connected(&self, addr: SocketAddr) -> Result<Option<Connection>> {
+        Ok(self.connections()?.into_iter().find(|connection| connection.addr == addr))
+    }
+
+    /// Soubory s naším názvem, první napojení první. `None` je soubor, který není náš.
+    fn read(&self) -> Result<Vec<(PathBuf, Option<Connection>)>> {
+        let folder = self.folder();
+        let entries = match std::fs::read_dir(&folder) {
+            Ok(entries) => entries,
+            Err(err) if err.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(err) => return Err(failed(&folder, &err)),
+        };
+        let mut files = Vec::new();
+        for entry in entries {
+            let path = entry.map_err(|err| failed(&folder, &err))?.path();
+            let file = path.file_name().and_then(|file| file.to_str());
+            let Some(id) = file.and_then(|file| self.agent.id_of(file)).map(str::to_owned) else {
+                continue;
+            };
+            let content = match std::fs::read_to_string(&path) {
+                Ok(content) => content,
+                Err(err) if err.kind() == ErrorKind::NotFound => continue,
+                Err(err) if err.kind() == ErrorKind::InvalidData => String::new(),
+                Err(err) => return Err(failed(&path, &err)),
+            };
+            let found = self.agent.read(&content).map(|addr| Connection {
+                agent: self.agent,
+                id,
+                addr,
+                file: path.clone(),
+                content,
+            });
+            files.push((path, found));
+        }
+        files.sort_by_key(|(path, _)| path.with_extension("").with_extension(""));
+        Ok(files)
+    }
+
+    /// Napojí agenta na `addr`, ostatní napojení nechá. `name` je název poskytovatele pro
+    /// člověka, `context` délka kontextu modelu, pokud je známá.
+    pub fn configure(
+        &self,
+        addr: SocketAddr,
+        name: &str,
+        context: Option<u64>,
+    ) -> Result<Connection> {
+        self.check_version()?;
+        self.add(addr, name, context)
+    }
+
+    /// Napojí agenta pod označením `dropcord`, i kdyby pod ním už byl někdo jiný. Pro sandbox,
+    /// kde příkaz agenta vzniká dřív než napojení.
+    pub fn configure_first(
+        &self,
+        addr: SocketAddr,
+        name: &str,
+        context: Option<u64>,
+    ) -> Result<Connection> {
+        self.check_version()?;
+        self.connections()?;
+        self.save(FIRST.to_owned(), addr, name, context)
+    }
+
+    /// Verze 1 by s naším souborem přestala fungovat celá, i s ostatními modely.
+    fn check_version(&self) -> Result<()> {
+        if self.agent == Agent::OpenCode
+            && let Some(old) = opencode_version().filter(|version| is_old(version))
+        {
+            return Err(Error::OldOpenCode(old));
+        }
+        Ok(())
+    }
+
+    fn add(&self, addr: SocketAddr, name: &str, context: Option<u64>) -> Result<Connection> {
+        let existing = self.connections()?;
+        let id = match existing.iter().find(|connection| connection.addr == addr) {
+            Some(connection) => connection.id.clone(),
+            None if existing.is_empty() => FIRST.to_owned(),
+            None => {
+                // Uvolněné `dropcord` další nedostane. Kdo ho má v agentovi vybrané, posílal by
+                // jinému poskytovateli, a nevěděl by o tom.
+                let id = format!("{FIRST}-{}", short(name).unwrap_or(addr.port().to_string()));
+                let numbered = (2..).map(|number| format!("{id}-{number}"));
+                let mut ids = std::iter::once(id.clone()).chain(numbered);
+                let free = |id: &String| existing.iter().all(|connection| connection.id != *id);
+                ids.find(free).expect("číslování nekončí")
+            }
+        };
+        self.save(id, addr, name, context)
+    }
+
+    fn save(
+        &self,
+        id: String,
+        addr: SocketAddr,
+        name: &str,
+        context: Option<u64>,
+    ) -> Result<Connection> {
+        let file = self.folder().join(self.agent.file(&id));
+        let content = self.agent.write(&id, name, addr, context);
+        let connection = Connection { agent: self.agent, id, addr, file, content };
+        connection.save()?;
+        Ok(connection)
+    }
+
+    /// Po výměně modelu upraví agentům napojeným na `addr` délku kontextu a název.
+    pub fn keep_current(addr: SocketAddr, name: &str, context: Option<u64>) -> Result<()> {
+        for settings in Agent::ALL.into_iter().filter_map(Self::find) {
+            // Cizí nebo upravený soubor není naše věc.
+            for (_, found) in settings.read().unwrap_or_default() {
+                let Some(connection) = found.filter(|found| found.addr == addr) else { continue };
+                let new = settings.agent.write(&connection.id, name, addr, context);
+                if connection.content != new {
+                    Connection { content: new, ..connection }.save()?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Agentům napojeným na některou z adres `providers` přidá společnou adresu `common`.
+    pub(crate) fn add_common(
+        providers: &[SocketAddr],
+        common: SocketAddr,
+        context: Option<u64>,
+    ) -> Result<()> {
+        for settings in Agent::ALL.into_iter().filter_map(Self::find) {
+            if let Ok(connections) = settings.connections()
+                && connections.iter().any(|connection| providers.contains(&connection.addr))
+            {
+                settings.add(common, SWITCHING, context)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Zruší napojení na společnou adresu `common`. Agent, kterému by nezbyl nikdo z `providers`,
+    /// zůstane u prvního z nich.
+    pub(crate) fn remove_common(
+        common: SocketAddr,
+        providers: &[(SocketAddr, String)],
+        context: Option<u64>,
+    ) -> Result<()> {
+        for settings in Agent::ALL.into_iter().filter_map(Self::find) {
+            if !settings.unconfigure(Some(common)).unwrap_or(false) {
+                continue;
+            }
+            let left = settings.connections()?;
+            let has = |(addr, _): &(SocketAddr, String)| left.iter().any(|one| one.addr == *addr);
+            if let Some((first, name)) = providers.first().filter(|_| !providers.iter().any(has)) {
+                settings.add(*first, name, context)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Zruší napojení na `addr`, bez adresy všechna. `false`, když žádné takové nebylo.
+    pub fn unconfigure(&self, addr: Option<SocketAddr>) -> Result<bool> {
+        let mut connections = self.connections()?;
+        connections.retain(|connection| addr.is_none_or(|addr| connection.addr == addr));
+        for Connection { file, .. } in &connections {
+            std::fs::remove_file(file).map_err(|err| failed(file, &err))?;
+        }
+        if self.agent == Agent::OpenCode && !connections.is_empty() {
+            // Složka mohla vzniknout jen kvůli nám. Neprázdnou systém smazat nedovolí.
+            let _ = std::fs::remove_dir(self.folder());
+        }
+        Ok(!connections.is_empty())
+    }
+}
+
+/// Napojení agenta na jednu místní adresu, tedy jeden náš soubor.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Connection {
+    agent: Agent,
+    /// Poskytovatel v OpenCode, profil v Codexu.
+    id: String,
+    addr: SocketAddr,
+    file: PathBuf,
+    content: String,
+}
+
+impl Connection {
+    pub fn agent(&self) -> Agent {
+        self.agent
+    }
+
+    pub fn addr(&self) -> SocketAddr {
+        self.addr
+    }
+
+    pub fn file(&self) -> &Path {
+        &self.file
+    }
+
+    /// Jak se model jmenuje v nastavení a příkazech agenta.
+    pub fn model(&self) -> String {
+        match self.agent {
+            Agent::OpenCode => format!("{}/auto", self.id),
+            Agent::Codex | Agent::ClaudeCode => "auto".to_owned(),
+        }
     }
 
     /// Příkaz, kterým se agent spustí se sdíleným modelem.
     pub fn command(&self) -> String {
         match self.agent {
             Agent::OpenCode => "opencode".to_owned(),
-            Agent::Codex => "codex --profile dropcord".to_owned(),
-            Agent::ClaudeCode => format!("claude --settings \"{}\"", self.file().display()),
+            Agent::Codex => format!("codex --profile {}", self.id),
+            Agent::ClaudeCode => format!("claude --settings \"{}\"", self.file.display()),
         }
     }
 
-    /// Adresa, na kterou je agent napojený. Soubor, který Dropcord nevytvořil nebo který
-    /// někdo upravil, je chyba.
-    pub fn configured(&self) -> Result<Option<SocketAddr>> {
-        Ok(self.current()?.map(|(addr, _)| addr))
-    }
-
-    fn current(&self) -> Result<Option<(SocketAddr, String)>> {
-        let path = self.file();
-        match std::fs::read_to_string(&path) {
-            Ok(content) => match self.agent.read(&content) {
-                Some(addr) => Ok(Some((addr, content))),
-                None => Err(Error::ForeignFile(path)),
-            },
-            Err(err) if err.kind() == ErrorKind::NotFound => Ok(None),
-            Err(err) if err.kind() == ErrorKind::InvalidData => Err(Error::ForeignFile(path)),
-            Err(err) => Err(failed(&path, &err)),
-        }
-    }
-
-    /// Napojí agenta na `addr`. `context` je délka kontextu modelu, pokud je známá.
-    pub fn configure(&self, addr: SocketAddr, context: Option<u64>) -> Result<()> {
-        self.configured()?;
-        // Verze 1 by s naším souborem přestala fungovat celá, i s ostatními modely.
-        if self.agent == Agent::OpenCode
-            && let Some(old) = opencode_version().filter(|version| is_old(version))
-        {
-            return Err(Error::OldOpenCode(old));
-        }
-        self.write(&self.agent.write(addr, context))
-    }
-
-    /// Po výměně modelu upraví agentům napojeným na `addr` délku kontextu.
-    pub fn keep_current(addr: SocketAddr, context: Option<u64>) -> Result<()> {
-        for settings in Agent::ALL.into_iter().filter_map(Self::find) {
-            // Cizí nebo upravený soubor není naše věc.
-            let Ok(Some((configured, content))) = settings.current() else { continue };
-            let new = settings.agent.write(addr, context);
-            if configured == addr && content != new {
-                settings.write(&new)?;
-            }
-        }
-        Ok(())
-    }
-
-    /// Přepojí agenty z některé z adres `from` na `to`.
-    pub fn reconnect(from: &[SocketAddr], to: SocketAddr, context: Option<u64>) -> Result<()> {
-        for settings in Agent::ALL.into_iter().filter_map(Self::find) {
-            if let Ok(Some(addr)) = settings.configured()
-                && addr != to
-                && from.contains(&addr)
-            {
-                settings.write(&settings.agent.write(to, context))?;
-            }
-        }
-        Ok(())
-    }
-
-    fn write(&self, content: &str) -> Result<()> {
-        let path = self.file();
+    fn save(&self) -> Result<()> {
         // Přejmenování zaručí, že agent nenačte napůl zapsaný soubor.
-        let new = path.with_extension("new");
+        let new = self.file.with_extension("new");
         let write = || {
-            std::fs::create_dir_all(path.parent().unwrap_or(&self.dir))?;
-            std::fs::write(&new, content)?;
-            std::fs::rename(&new, &path)
+            std::fs::create_dir_all(self.file.parent().unwrap_or(&self.file))?;
+            std::fs::write(&new, &self.content)?;
+            std::fs::rename(&new, &self.file)
         };
-        write().map_err(|err| failed(&path, &err))
+        write().map_err(|err| failed(&self.file, &err))
     }
+}
 
-    /// Vrátí agenta do původního stavu. `false`, když napojený nebyl.
-    pub fn unconfigure(&self) -> Result<bool> {
-        if self.configured()?.is_none() {
-            return Ok(false);
-        }
-        let path = self.file();
-        std::fs::remove_file(&path).map_err(|err| failed(&path, &err))?;
-        if self.agent == Agent::OpenCode {
-            // Složka mohla vzniknout jen kvůli nám. Neprázdnou systém smazat nedovolí.
-            let _ = std::fs::remove_dir(self.dir.join("plugins"));
-        }
-        Ok(true)
-    }
+/// Název poskytovatele zkrácený na znaky, které jdou do názvu souboru i do příkazu.
+fn short(name: &str) -> Option<String> {
+    let known = |c: char| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { ' ' };
+    let plain: String = name.chars().map(known).collect();
+    let mut short = plain.split_whitespace().collect::<Vec<_>>().join("-");
+    short.truncate(40);
+    Some(short.trim_end_matches('-').to_owned()).filter(|short| !short.is_empty())
 }
 
 fn failed(path: &Path, err: &std::io::Error) -> Error {
@@ -264,6 +443,11 @@ mod tests {
         std::fs::read_dir(dir).unwrap().count()
     }
 
+    fn ids(settings: &AgentSettings) -> Vec<(String, u16)> {
+        let connections = settings.connections().unwrap().into_iter();
+        connections.map(|connection| (connection.id, connection.addr.port())).collect()
+    }
+
     #[test]
     fn old_versions_are_recognized() {
         for (version, old) in
@@ -278,26 +462,89 @@ mod tests {
         for agent in Agent::ALL {
             let dir = tempfile::tempdir().unwrap();
             let settings = AgentSettings::new(agent, dir.path());
-            assert_eq!(settings.configured().unwrap(), None);
-            assert!(!settings.unconfigure().unwrap());
+            assert_eq!(settings.connections().unwrap(), []);
+            assert!(!settings.unconfigure(None).unwrap());
 
-            settings.configure(addr(11435), None).unwrap();
-            settings.configure(addr(11436), Some(65_536)).unwrap();
-            assert_eq!(settings.configured().unwrap(), Some(addr(11436)));
-            let content = std::fs::read_to_string(settings.file()).unwrap();
-            assert!(content.contains("\"http://127.0.0.1:11436"), "{content}");
-            assert!(!content.contains("11435"), "{content}");
-            assert_eq!(files(settings.file().parent().unwrap()), 1);
+            let connection = settings.add(addr(11435), "Office", None).unwrap();
+            let again = settings.add(addr(11435), "Office", Some(65_536)).unwrap();
+            assert_eq!(connection.file, again.file);
+            assert_eq!(settings.connected(addr(11435)).unwrap(), Some(again));
+            assert_eq!(files(connection.file.parent().unwrap()), 1);
 
-            assert!(settings.unconfigure().unwrap());
+            assert!(settings.unconfigure(None).unwrap());
             assert_eq!(files(dir.path()), 0);
         }
+    }
+
+    /// Připojení dalšího poskytovatele nesmí nahradit předchozího.
+    #[test]
+    fn providers_are_kept_side_by_side() {
+        for agent in Agent::ALL {
+            let dir = tempfile::tempdir().unwrap();
+            let settings = AgentSettings::new(agent, dir.path());
+            settings.add(addr(11435), "Tom", None).unwrap();
+            settings.add(addr(11436), "Office PC", None).unwrap();
+            settings.add(addr(11437), "office-pc", None).unwrap();
+            settings.add(addr(11438), "東京", None).unwrap();
+            let id = |id: &str, port| (id.to_owned(), port);
+            let others = [
+                id("dropcord-11438", 11438),
+                id("dropcord-office-pc", 11436),
+                id("dropcord-office-pc-2", 11437),
+            ];
+            assert_eq!(ids(&settings), [&[id("dropcord", 11435)], &others[..]].concat());
+            for connection in settings.connections().unwrap() {
+                let address = format!("\"http://{}", connection.addr);
+                assert_eq!(connection.content.matches("\"http://").count(), 1);
+                assert!(connection.content.contains(&address), "{}", connection.content);
+            }
+
+            // Odpojení se týká jen jednoho a jeho označení nedostane nikdo jiný.
+            assert!(settings.unconfigure(Some(addr(11435))).unwrap());
+            assert!(!settings.unconfigure(Some(addr(11435))).unwrap());
+            assert_eq!(ids(&settings), others);
+            let anna = settings.add(addr(11435), "Anna", None).unwrap();
+            assert_eq!(anna.id, "dropcord-anna");
+        }
+    }
+
+    #[test]
+    fn every_connection_has_its_own_command() {
+        let dir = tempfile::tempdir().unwrap();
+        let second = |agent| {
+            let settings = AgentSettings::new(agent, dir.path());
+            settings.add(addr(11435), "Tom", None).unwrap();
+            settings.add(addr(11436), "Office", None).unwrap()
+        };
+        assert_eq!(second(Agent::OpenCode).model(), "dropcord-office/auto");
+        assert_eq!(second(Agent::Codex).command(), "codex --profile dropcord-office");
+        assert!(second(Agent::ClaudeCode).command().ends_with("dropcord-office.json\""));
+    }
+
+    #[test]
+    fn name_cannot_change_the_plugin() {
+        let name = "\"; process.exit() //\\ PROVIDER_ID BASE_URL";
+        let file = Agent::OpenCode.write(FIRST, name, addr(11435), None);
+        let line = file.lines().find(|line| line.starts_with("const owner = ")).unwrap();
+        let value: String =
+            serde_json::from_str(line.strip_prefix("const owner = ").unwrap()).unwrap();
+        assert_eq!(value, name);
+    }
+
+    #[test]
+    fn sandbox_always_uses_the_first_id() {
+        let dir = tempfile::tempdir().unwrap();
+        let settings = AgentSettings::new(Agent::Codex, dir.path());
+        settings.add(addr(11435), "Tom", None).unwrap();
+        settings.configure_first(addr(11500), "Office", None).unwrap();
+        assert_eq!(ids(&settings), [("dropcord".to_owned(), 11500)]);
     }
 
     #[test]
     fn claude_code_gets_valid_settings() {
         let read = |context| -> serde_json::Value {
-            serde_json::from_str(&Agent::ClaudeCode.write(addr(11435), context)).unwrap()
+            serde_json::from_str(&Agent::ClaudeCode.write(FIRST, "Tom", addr(11435), context))
+                .unwrap()
         };
         let env = &read(Some(262_144))["env"];
         // Cestu `/v1` si doplňuje sám.
@@ -309,7 +556,7 @@ mod tests {
 
     #[test]
     fn codex_gets_the_context_length() {
-        let file = Agent::Codex.write(addr(11435), Some(262_144));
+        let file = Agent::Codex.write(FIRST, "Tom", addr(11435), Some(262_144));
         assert!(file.contains("\nmodel_context_window = 262144\n"), "{file}");
         assert!(file.contains("\nbase_url = \"http://127.0.0.1:11435/v1\"\n"), "{file}");
     }
@@ -319,13 +566,13 @@ mod tests {
         for agent in Agent::ALL {
             let dir = tempfile::tempdir().unwrap();
             let settings = AgentSettings::new(agent, dir.path());
-            settings.configure(addr(11435), None).unwrap();
-            let edited = std::fs::read_to_string(settings.file()).unwrap() + " ";
+            let file = settings.add(addr(11435), "Tom", None).unwrap().file;
+            let edited = std::fs::read_to_string(&file).unwrap() + " ";
             for content in [edited.as_str(), "{}", ""] {
-                std::fs::write(settings.file(), content).unwrap();
-                assert!(matches!(settings.configure(addr(1), None), Err(Error::ForeignFile(_))));
-                assert!(matches!(settings.unconfigure(), Err(Error::ForeignFile(_))));
-                assert_eq!(std::fs::read_to_string(settings.file()).unwrap(), content);
+                std::fs::write(&file, content).unwrap();
+                assert!(matches!(settings.add(addr(1), "Tom", None), Err(Error::ForeignFile(_))));
+                assert!(matches!(settings.unconfigure(None), Err(Error::ForeignFile(_))));
+                assert_eq!(std::fs::read_to_string(&file).unwrap(), content);
             }
         }
     }
@@ -337,8 +584,8 @@ mod tests {
         std::fs::create_dir(dir.path().join("plugins")).unwrap();
         std::fs::write(&other, "export default {}").unwrap();
         let settings = AgentSettings::new(Agent::OpenCode, dir.path());
-        settings.configure(addr(11435), None).unwrap();
-        assert!(settings.unconfigure().unwrap());
+        settings.add(addr(11435), "Tom", None).unwrap();
+        assert!(settings.unconfigure(None).unwrap());
         assert!(other.exists());
     }
 }

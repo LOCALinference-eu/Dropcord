@@ -1,4 +1,4 @@
-# Used only when you start Codex with: codex --profile dropcord
+# Used only when you start Codex with: codex --profile PROFILE
 model_provider = "dropcord"
 model = "auto"
 model_context_window = CONTEXT

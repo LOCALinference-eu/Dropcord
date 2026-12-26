@@ -1,5 +1,10 @@
 # What is new in Dropcord
 
+## 0.2.1 (2026-12-26)
+
+- **Models from several people side by side.** Connecting OpenCode, Codex or Claude Code to a second person no longer replaces the first one. In OpenCode each of them is listed under their own name, for example Dropcord: Tom. If you connected more people before, open Use in an app at each one that is missing and click Connect once more.
+- **Automatic switching is one more choice.** Turning it on adds Dropcord: Automatic switching to OpenCode. The people you connected before stay there too.
+
 ## 0.2.0 (2026-12-26)
 
 - **Updates in one click.** When there is a new version, Update now in the window downloads it, checks its signature, waits for answers in progress and installs it. You still decide when.

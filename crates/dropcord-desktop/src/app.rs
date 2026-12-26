@@ -8,11 +8,11 @@ use std::{
 };
 
 use dropcord_core::{
-    Agent, AgentSettings, Allowance, Backup, Client, ClientStatus, ClientStore, Device, EndpointId,
-    Error, History, HostLink, HostSettings, HostStatus, HostStore, Live, Moving, NetworkOptions,
-    News, Notices, Offer, OfferedRelay, Paused, PendingInvite, Policy, Relay, RelayState, Result,
-    Route, SavedBackup, SavedHost, Schedule, ServedModel, Slowdown, StoredHost, Update, Updates,
-    Usage, offered_relays, on_battery,
+    Agent, AgentSettings, Allowance, Backup, Client, ClientStatus, ClientStore, Connection, Device,
+    EndpointId, Error, History, HostLink, HostSettings, HostStatus, HostStore, Live, Moving,
+    NetworkOptions, News, Notices, Offer, OfferedRelay, Paused, PendingInvite, Policy, Relay,
+    RelayState, Result, Route, SWITCHING, SavedBackup, SavedHost, Schedule, ServedModel, Slowdown,
+    StoredHost, Update, Updates, Usage, offered_relays, on_battery,
 };
 use serde::Serialize;
 use tokio::sync::{Mutex, Notify, watch};
@@ -162,21 +162,23 @@ impl App {
             if running.clients.contains_key(&name) {
                 continue;
             }
-            let error =
-                match self.start_client(&saved).await {
-                    Ok(client) => {
-                        self.watch(client.status());
-                        keep_agents_current(client.local_addr(), client.status(), |status| {
-                            match &status.offer {
-                                Offer::Model(model) => Some(model.context),
-                                _ => None,
-                            }
-                        });
-                        running.clients.insert(name.clone(), client);
-                        None
-                    }
-                    Err(err) => Some(err.to_string()),
-                };
+            let error = match self.start_client(&saved).await {
+                Ok(client) => {
+                    self.watch(client.status());
+                    keep_agents_current(
+                        client.local_addr(),
+                        name.clone(),
+                        client.status(),
+                        |status| match &status.offer {
+                            Offer::Model(model) => Some(model.context),
+                            _ => None,
+                        },
+                    );
+                    running.clients.insert(name.clone(), client);
+                    None
+                }
+                Err(err) => Some(err.to_string()),
+            };
             changed |= running.clients.contains_key(&name)
                 || running.client_errors.get(&name) != error.as_ref();
             match error {
@@ -207,9 +209,12 @@ impl App {
             running.backup_error = error;
             if let Some(backup) = &running.backup {
                 self.watch(backup.status());
-                keep_agents_current(backup.local_addr(), backup.status(), |status| {
-                    status.model.as_ref().map(|model| model.context)
-                });
+                keep_agents_current(
+                    backup.local_addr(),
+                    SWITCHING.to_owned(),
+                    backup.status(),
+                    |status| status.model.as_ref().map(|model| model.context),
+                );
             }
         }
         if let (Some(backup), Some(saved)) = (&running.backup, saved) {
@@ -221,7 +226,7 @@ impl App {
 
     /// Určí, kdo koho zastoupí. Prázdné pořadí zálohu vypne.
     pub async fn set_backup(&'static self, order: Vec<String>) -> Result<()> {
-        // Přepojení agenti dostanou známou délku hned, společnou pak doplní běžící záloha.
+        // Napojení agenti dostanou známou délku hned, společnou pak doplní běžící záloha.
         let first = match order.first() {
             Some(name) => Some(name.clone()),
             None => self.clients.backup()?.and_then(|backup| backup.order.into_iter().next()),
@@ -259,8 +264,9 @@ impl App {
         }
         // Napojení na adresu, za kterou už nic není, by u agentů jen překáželo.
         for app in Agent::ALL.into_iter().filter_map(AgentSettings::find) {
-            if address.is_some() && app.configured().ok().flatten() == address {
-                app.unconfigure()?;
+            // Upravený soubor zapomenutí nezastaví, okno na něj upozorní u agenta.
+            if address.is_some() && app.connections().is_ok() {
+                app.unconfigure(address)?;
             }
         }
         self.start_missing().await;
@@ -643,8 +649,8 @@ pub struct ClientView {
     offer: &'static str,
     refused: Option<String>,
     model: Option<ModelView>,
-    /// Označení agentů, kteří jsou na poskytovatele napojení.
-    agents: Vec<&'static str>,
+    /// Agenti, kteří jsou na poskytovatele napojení.
+    agents: Vec<UseView>,
 }
 
 #[derive(Clone, Serialize)]
@@ -666,13 +672,19 @@ impl From<ServedModel> for ModelView {
     }
 }
 
-/// Označení agentů napojených na tuto adresu.
-fn agents_at(address: SocketAddr) -> Vec<&'static str> {
-    let uses = |agent: &Agent| {
-        let configured = AgentSettings::find(*agent).and_then(|app| app.configured().ok()?);
-        configured == Some(address)
-    };
-    Agent::ALL.into_iter().filter(uses).map(Agent::id).collect()
+/// Agent napojený na jednoho poskytovatele.
+#[derive(Clone, Serialize)]
+struct UseView {
+    id: &'static str,
+    /// Příkaz, kterým se agent spustí s modelem právě od něj.
+    command: String,
+}
+
+/// Agenti napojení na tuto adresu.
+fn agents_at(address: SocketAddr) -> Vec<UseView> {
+    let find = |agent| AgentSettings::find(agent)?.connected(address).ok()?;
+    let view = |used: Connection| UseView { id: used.agent().id(), command: used.command() };
+    Agent::ALL.into_iter().filter_map(find).map(view).collect()
 }
 
 /// Společná adresa poskytovatelů, kteří se navzájem zastoupí.
@@ -686,7 +698,7 @@ struct BackupView {
     /// Názvy přeskočených a důvody.
     skipped: Vec<(String, String)>,
     model: Option<ModelView>,
-    agents: Vec<&'static str>,
+    agents: Vec<UseView>,
 }
 
 impl BackupView {
@@ -747,29 +759,27 @@ struct AgentView {
     id: &'static str,
     name: &'static str,
     installed: bool,
-    /// Příkaz, kterým se agent spustí se sdíleným modelem.
-    command: Option<String>,
     error: Option<String>,
 }
 
 impl AgentView {
     fn read(agent: Agent) -> Self {
         let app = AgentSettings::find(agent);
-        let error = app.as_ref().and_then(|app| app.configured().err());
+        let error = app.as_ref().and_then(|app| app.connections().err());
         Self {
             id: agent.id(),
             name: agent.name(),
             installed: app.is_some(),
-            command: app.map(|app| app.command()),
             error: error.map(|err| err.to_string()),
         }
     }
 }
 
-/// Po výměně modelu upraví agentům napojeným na `addr` délku kontextu. `context` ji přečte ze
+/// Po výměně modelu upraví agentům napojeným na `addr` délku kontextu a název. `context` ji přečte ze
 /// stavu, `None` znamená, že model teď není.
 fn keep_agents_current<T: Send + Sync + 'static>(
     addr: SocketAddr,
+    name: String,
     mut status: watch::Receiver<T>,
     context: fn(&T) -> Option<Option<u64>>,
 ) {
@@ -778,7 +788,7 @@ fn keep_agents_current<T: Send + Sync + 'static>(
             let known = context(&status.borrow_and_update());
             if let Some(context) = known {
                 // Nejde-li soubor zapsat, zůstane v něm poslední známá délka.
-                let _ = AgentSettings::keep_current(addr, context);
+                let _ = AgentSettings::keep_current(addr, &name, context);
             }
             if status.changed().await.is_err() {
                 return;

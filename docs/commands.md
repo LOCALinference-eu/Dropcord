@@ -131,13 +131,13 @@ Sets up [automatic switching](providers.md#automatic-switching).
 |---|---|
 | `dropcord backup` | show the order and the common address |
 | `dropcord backup "Office" "Home"` | requests go to Office, and to Home when Office cannot answer. At least two names |
-| `dropcord backup --off` | turn it off, connected agents stay with the first provider |
+| `dropcord backup --off` | turn it off, connected agents keep the single providers |
 
 If `dropcord connect` is running, start it again after a change. The window takes the change over by itself.
 
 ### dropcord configure and unconfigure
 
-`dropcord configure opencode`, `codex` or `claude` [connects an agent](apps.md). If you have several providers, add the name: `dropcord configure codex tom`. Without it, the agent gets the common address from `dropcord backup`, if you set one. `dropcord unconfigure codex` undoes it. The context length is filled in within a few seconds while `dropcord connect` or the window is running. The agent has to be started at least once before, so that its settings folder exists.
+`dropcord configure opencode`, `codex` or `claude` [connects an agent](apps.md). If you have several providers, add the name: `dropcord configure codex tom`. Each one is [added next to the others](providers.md#several-providers-in-one-agent), and the command prints how to choose it. Without a name, the agent gets the common address from `dropcord backup`, if you set one. `dropcord unconfigure codex tom` removes one provider, `dropcord unconfigure codex` all of them. The context length is filled in within a few seconds while `dropcord connect` or the window is running. The agent has to be started at least once before, so that its settings folder exists.
 
 ### dropcord sandbox
 

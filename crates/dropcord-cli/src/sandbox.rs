@@ -72,10 +72,10 @@ async fn serve(
         let name = agent.name();
         let settings = AgentSettings::expected(agent)
             .with_context(|| format!("cannot find the home folder for {name}"))?;
-        settings.configure(client.local_addr(), context)?;
+        let connection = settings.configure_first(client.local_addr(), &invite.name, context)?;
         match agent {
-            Agent::OpenCode => eprintln!("OpenCode can use the model dropcord/auto"),
-            _ => eprintln!("{name} uses the model when started with: {}", settings.command()),
+            Agent::OpenCode => eprintln!("OpenCode can use the model {}", connection.model()),
+            _ => eprintln!("{name} uses the model when started with: {}", connection.command()),
         }
     }
     let [program, arguments @ ..] = command else {

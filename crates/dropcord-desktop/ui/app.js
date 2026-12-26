@@ -537,7 +537,7 @@ function clientStatus(client) {
   }
 }
 
-const usedBy = (client) => new Intl.ListFormat("en-GB").format(state.agents.filter(({ id }) => client.agents.includes(id)).map(({ name }) => name));
+const usedBy = (client) => new Intl.ListFormat("en-GB").format(state.agents.filter(({ id }) => client.agents.some((used) => used.id === id)).map(({ name }) => name));
 
 /// Limity, které poskytovatel nastavil tomuto počítači. Bez limitu nic.
 function ownLimits(allowance) {
@@ -574,7 +574,7 @@ function backupRow(backup) {
       why && h("p", { class: "muted small" }, why)),
     button("Use in an app", () => appDialog(null)),
     more("automatic switching", [["Change order", () => backupDialog(), "Choose who can stand in"],
-      ["Turn off", () => call("set_backup", { order: [] }), backup.agents.length ? `${usedBy(backup)} will use only ${backup.order[0]}` : "Each provider keeps its own address"]]));
+      ["Turn off", () => call("set_backup", { order: [] }), "Each provider keeps its own address"]]));
 }
 
 const clientsSection = () => h("section", {},
@@ -649,18 +649,18 @@ function appDialog(name) {
   openDialog(h("div", {}, title(name === null ? "Use with automatic switching" : `Use the model from ${name}`),
     h("p", {}, name === null ? `The app gets an answer from ${source.order[0]}, and if that is not possible, from ${new Intl.ListFormat("en-GB", { type: "disjunction" }).format(source.order.slice(1))}.`
       : "Choose the app where you want to use the model."),
-    state.agents.map(({ id, name: agent, installed, command, error }) => {
-      const connected = source.agents.includes(id);
+    state.agents.map(({ id, name: agent, installed, error }) => {
+      const connected = source.agents.find((used) => used.id === id);
       const text = error ? sentence(error)
         : !installed ? "Not found on this computer. If you install it, you can connect it here."
           : !connected ? `Your own ${agent} settings stay unchanged.${id === "claude" ? " Anthropic does not support other models in it, but it works in our tests." : ""}`
-            : id === "opencode" ? "Connected. In OpenCode, type /models and choose auto from Dropcord."
+            : id === "opencode" ? `Connected. In OpenCode, type /models and choose auto under Dropcord: ${name ?? "Automatic switching"}.`
               : "Connected. Start it with this command, without it everything works as before.";
       return h("section", {}, h("div", { class: "head" }, named("h3", agent, id),
         installed && !error && (connected ? button("Disconnect", () => connect(id, false), "", { "aria-label": `Disconnect ${agent}` })
           : button("Connect", () => connect(id, true), "main", { "aria-label": `Connect ${agent}` }))),
       h("p", { class: error ? "bad" : "muted" }, text),
-      connected && id !== "opencode" && copied(null, command, `command for ${agent}`));
+      connected && id !== "opencode" && copied(null, connected.command, `command for ${agent}`));
     }),
     h("section", {}, named("h3", "Any other app", "other_app"),
       h("p", { class: "muted" }, "Choose an OpenAI-compatible provider in the app and enter these. If it asks for an API key, type anything."),

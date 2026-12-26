@@ -10,8 +10,8 @@ use dropcord_core::{
     Agent, AgentSettings, Allowance, Backup, BackupStatus, Change, Client, ClientStatus,
     ClientStore, Device, DeviceStatus, EndpointId, Engine, EngineModel, History, HostLink,
     HostSettings, HostStore, Invite, Live, Models, NetworkOptions, OWN_RELAY, Offer, Paused,
-    Policy, RELAY_HOSTING, Relay, RelayState, Release, Route, SavedBackup, SavedHost, Slowdown,
-    Spending, Update, Updates, Usage, changelog, computer_name, end_text, local_offer,
+    Policy, RELAY_HOSTING, Relay, RelayState, Release, Route, SWITCHING, SavedBackup, SavedHost,
+    Slowdown, Spending, Update, Updates, Usage, changelog, computer_name, end_text, local_offer,
     offered_relays, on_battery, read_certificates,
 };
 use serde_json::{Value, json};
@@ -121,7 +121,7 @@ enum Command {
         /// Names of at least two saved providers, the preferred one first.
         #[arg(num_args = 2..)]
         order: Vec<String>,
-        /// Turn switching off. Connected apps stay with the first provider.
+        /// Turn switching off. Connected apps keep the single providers.
         #[arg(long, conflicts_with = "order")]
         off: bool,
     },
@@ -131,7 +131,7 @@ enum Command {
         #[arg(value_parser = parse_agent)]
         app: Agent,
         /// Name of the saved provider when there are several. Without it, the common address of
-        /// the backup order, if it is set.
+        /// the backup order, if it is set. Other connected providers stay in the app.
         host: Option<String>,
     },
     /// Show how many tokens of which model were used, by device and by provider.
@@ -145,6 +145,8 @@ enum Command {
         /// opencode, codex or claude.
         #[arg(value_parser = parse_agent)]
         app: Agent,
+        /// Name of the provider to remove from the app. Without it, all of them.
+        host: Option<String>,
     },
 }
 
@@ -487,14 +489,15 @@ async fn run(cli: Cli) -> Result<Report> {
             client.forget(&name)?;
             out.line(format!("forgot {name}"));
             out.set("removed", name);
+            // Napojení na adresu, za kterou už nic není, by u agentů jen překáželo.
             for agent in Agent::ALL {
-                let address = AgentSettings::find(agent).and_then(|app| app.configured().ok()?);
-                if listen.is_some() && address == listen {
-                    out.warn(format!(
-                        "{} still points to it, undo that with: dropcord unconfigure {}",
-                        agent.name(),
-                        agent.id()
-                    ));
+                let Some(app) = AgentSettings::find(agent).filter(|_| listen.is_some()) else {
+                    continue;
+                };
+                match app.unconfigure(listen) {
+                    Ok(true) => out.line(format!("{} no longer uses it", agent.name())),
+                    Ok(false) => {}
+                    Err(err) => out.warn(err.to_string()),
                 }
             }
         }
@@ -526,11 +529,14 @@ async fn run(cli: Cli) -> Result<Report> {
         }
         Command::Usage { days } => show_usage(&host, &client, days, out)?,
         Command::Configure { app, host } => configure(&client, app, host, out)?,
-        Command::Unconfigure { app } => {
-            let removed = agent_settings(app)?.unconfigure()?;
+        Command::Unconfigure { app, host } => {
+            let from = host.clone().unwrap_or_else(|| "Dropcord".to_owned());
+            let address = host.map(|host| saved_host(&client, Some(host))).transpose()?;
+            let removed =
+                agent_settings(app)?.unconfigure(address.map(|(_, saved)| saved.listen))?;
             out.set("removed", removed);
             out.line(match removed {
-                true => format!("{} no longer uses Dropcord", app.name()),
+                true => format!("{} no longer uses {from}", app.name()),
                 false => format!("{} was not connected", app.name()),
             });
         }
@@ -1242,10 +1248,10 @@ async fn connect(
     println!("client {}", client.id());
     println!("local address http://{}/v1", client.local_addr());
     let addr = client.local_addr();
-    offer_agents();
+    offer_agents(addr, Some(&name));
     let result = print_changes(client.status(), |status| {
         if let Offer::Model(model) = &status.offer {
-            AgentSettings::keep_current(addr, model.context)?;
+            AgentSettings::keep_current(addr, &name, model.context)?;
         }
         // Relay se za běhu může změnit.
         let current = store.hosts().ok().and_then(|mut hosts| hosts.remove(&name));
@@ -1256,11 +1262,13 @@ async fn connect(
     result
 }
 
-fn offer_agents() {
+/// Nabídne napojení agentů, kteří tuto adresu ještě nemají. Bez názvu jde o společnou.
+fn offer_agents(addr: SocketAddr, name: Option<&str>) {
+    let name = name.map(|name| format!(" \"{name}\"")).unwrap_or_default();
     for agent in Agent::ALL {
-        if AgentSettings::find(agent).is_some_and(|app| matches!(app.configured(), Ok(None))) {
+        if AgentSettings::find(agent).is_some_and(|app| matches!(app.connected(addr), Ok(None))) {
             println!(
-                "To use it in {}, run in another window: dropcord configure {}",
+                "To use it in {}, run in another window: dropcord configure {}{name}",
                 agent.name(),
                 agent.id()
             );
@@ -1287,10 +1295,10 @@ async fn connect_backup(
     backup.set_sources(clients.iter().map(|(name, client)| client.source(*name)).collect());
     let addr = backup.local_addr();
     println!("local address http://{addr}/v1");
-    offer_agents();
+    offer_agents(addr, None);
     let result = print_changes(backup.status(), |status| {
         if let Some(model) = &status.model {
-            AgentSettings::keep_current(addr, model.context)?;
+            AgentSettings::keep_current(addr, SWITCHING, model.context)?;
         }
         Ok(backup_lines(status))
     });
@@ -1375,19 +1383,21 @@ fn configure(
     out: &mut Report,
 ) -> Result<()> {
     let settings = agent_settings(agent)?;
-    let listen = match store.backup()?.filter(|_| host.is_none()) {
-        Some(backup) => backup.listen,
-        None => saved_host(store, host)?.1.listen,
+    let (name, listen) = match store.backup()?.filter(|_| host.is_none()) {
+        Some(backup) => (SWITCHING.to_owned(), backup.listen),
+        None => {
+            let (name, saved) = saved_host(store, host.clone())?;
+            (name, saved.listen)
+        }
     };
     // Délku kontextu doplní běžící `connect` nebo okno, tady model neznáme.
-    settings.configure(listen, None)?;
-    out.line(format!("{} is connected to http://{listen}/v1", agent.name()));
-    let command = settings.command();
+    let connection = settings.configure(listen, &name, None)?;
+    out.line(format!("{} is connected to {name}, http://{listen}/v1", agent.name()));
+    let (command, model) = (connection.command(), connection.model());
     match agent {
         Agent::OpenCode => {
-            out.line("In OpenCode, run /models and choose auto from Dropcord,");
-            out.line("or run: opencode run -m dropcord/auto \"<task>\"");
-            out.set("model", "dropcord/auto");
+            out.line(format!("In OpenCode, run /models and choose auto under Dropcord: {name},"));
+            out.line(format!("or run: opencode run -m {model} \"<task>\""));
         }
         Agent::Codex | Agent::ClaudeCode => {
             out.line(format!("Start it with: {command}"));
@@ -1395,17 +1405,19 @@ fn configure(
             out.line(
                 "The context length is filled in once dropcord connect or the window is running.",
             );
-            out.set("model", "auto");
         }
     }
     if agent == Agent::ClaudeCode {
         out.warn(CLAUDE_CODE_UNSUPPORTED);
     }
-    out.line(format!("To undo: dropcord unconfigure {}", agent.id()));
-    out.line(format!("Added file: {}", settings.file().display()));
+    let undo = host.map(|host| format!(" \"{host}\"")).unwrap_or_default();
+    out.line(format!("To undo: dropcord unconfigure {}{undo}", agent.id()));
+    out.line(format!("Added file: {}", connection.file().display()));
+    out.set("provider", name);
     out.set("address", format!("http://{listen}/v1"));
+    out.set("model", model);
     out.set("command", command);
-    out.set("added_file", settings.file());
+    out.set("added_file", connection.file());
     Ok(())
 }
 

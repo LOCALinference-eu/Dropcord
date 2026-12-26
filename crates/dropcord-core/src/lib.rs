@@ -38,7 +38,7 @@ mod usage;
 
 use std::path::PathBuf;
 
-pub use agents::{Agent, AgentSettings};
+pub use agents::{Agent, AgentSettings, Connection, SWITCHING};
 pub use backup::{Backup, BackupStatus, Source};
 pub use changelog::{Change, Release, changelog};
 pub use client::{Client, ClientConfig, ClientStatus, HostLink};

@@ -1,8 +1,9 @@
-// Přidá do OpenCode poskytovatele Dropcord. Co je na druhé straně právě načtené, čte
+// Přidá do OpenCode jednoho poskytovatele z Dropcordu. Každý další má vlastní soubor. Co je na druhé straně právě načtené, čte
 // průběžně, takže se po výměně modelu nemusí nic nastavovat.
 
 const baseURL = "BASE_URL"
-const id = "dropcord"
+const id = "PROVIDER_ID"
+const owner = "PROVIDER_NAME"
 const interval = 10_000
 
 // Dokud se seznam poprvé nenačte, například když klient ještě neběží.
@@ -47,7 +48,7 @@ export default {
       editor.add({
         info: {
           id,
-          name: "Dropcord",
+          name: `Dropcord: ${text(owner)}`,
           activation: "enabled",
           package: "@opencode/ai/providers/openai-compatible",
           settings: { baseURL },

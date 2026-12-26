@@ -6,11 +6,11 @@ Every app talks to an address on its own computer, usually `http://127.0.0.1:114
 
 | Agent | File Dropcord adds | How you use the model |
 |---|---|---|
-| OpenCode 2 | `plugins/dropcord.js` | `/models`, then **auto** from Dropcord |
+| OpenCode 2 | `plugins/dropcord.js` | `/models`, then **auto** under the name of the provider |
 | Codex | `dropcord.config.toml` | `codex --profile dropcord` |
 | Claude Code | `dropcord.json` | `claude --settings "<path to the file>"` |
 
-It is always one new file. Your own settings, accounts and other models are not touched. Disconnect deletes the file.
+It is one new file for each provider. The next providers have their name in it, for example `dropcord-office.js`, and [work side by side](providers.md#several-providers-in-one-agent). Your own settings, accounts and other models are not touched. Disconnect deletes the file of that provider.
 
 The file goes to the settings folder of the agent:
 
@@ -26,7 +26,7 @@ The file goes to the settings folder of the agent:
 
 ## OpenCode
 
-- **Provider:** Dropcord, in settings `dropcord`.
+- **Provider:** Dropcord with the name of the person or computer, for example **Dropcord: Tom**. In settings `dropcord` for the first one, `dropcord-office` and so on for the next ones.
 - **Model:** `auto` with the real name in brackets, in settings and commands `dropcord/auto`.
 - **Before the first connection** only `auto` is shown. During an outage the last known name stays.
 - **Default model:** Dropcord does not change it. To start with the shared model, choose it in `/models` or run `opencode run -m dropcord/auto "<task>"`.

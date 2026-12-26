@@ -4,8 +4,8 @@ use std::{collections::BTreeMap, net::SocketAddr, time::Duration};
 
 use dropcord_core::{
     Agent, AgentSettings, Device, Engine, EngineModel, Error, HostSettings, Invite, Models,
-    NetworkOptions, OWN_RELAY, Policy, RELAY_HOSTING, Relay, RelayLoad, Release, Schedule,
-    changelog, offered_relays, report_address,
+    NetworkOptions, OWN_RELAY, Policy, RELAY_HOSTING, Relay, RelayLoad, Release, SWITCHING,
+    Schedule, changelog, offered_relays, report_address,
 };
 use serde::{Deserialize, Serialize};
 use tauri::State;
@@ -371,7 +371,8 @@ pub async fn set_backup(core: State<'_, &'static App>, order: Vec<String>) -> An
     core.set_backup(order).await.map_err(text)
 }
 
-/// Napojí agenta na poskytovatele, bez názvu na společnou adresu zálohy, nebo napojení zruší.
+/// Napojí agenta na poskytovatele, bez názvu na společnou adresu zálohy, nebo toto jedno
+/// napojení zruší. Ostatních se to netýká.
 #[tauri::command]
 pub async fn connect_agent(
     core: State<'_, &'static App>,
@@ -382,19 +383,21 @@ pub async fn connect_agent(
     let agent = Agent::ALL.into_iter().find(|known| known.id() == agent).ok_or("unknown app")?;
     let app = AgentSettings::find(agent)
         .ok_or_else(|| format!("{} is not on this computer", agent.name()))?;
-    match name {
-        _ if !connect => {
-            app.unconfigure().map_err(text)?;
-        }
+    let (address, name, context) = match name {
         Some(name) => {
             let hosts = core.clients.hosts().map_err(text)?;
             let saved = hosts.get(&name).ok_or("this provider is no longer saved")?;
-            app.configure(saved.listen, core.context(&name).await).map_err(text)?;
+            (saved.listen, name.clone(), core.context(&name).await)
         }
         None => {
             let backup = core.backup_address().await.ok_or("automatic switching is off")?;
-            app.configure(backup.0, backup.1).map_err(text)?;
+            (backup.0, SWITCHING.to_owned(), backup.1)
         }
+    };
+    if connect {
+        app.configure(address, &name, context).map_err(text)?;
+    } else {
+        app.unconfigure(Some(address)).map_err(text)?;
     }
     core.changed.notify_one();
     Ok(())

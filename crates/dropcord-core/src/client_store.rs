@@ -113,8 +113,8 @@ impl ClientStore {
         })
     }
 
-    /// [`ClientStore::set_backup`], které navíc přepojí agenty: po zapnutí ze zapojených
-    /// poskytovatelů na společnou adresu, po vypnutí z ní na prvního. `context` je délka
+    /// [`ClientStore::set_backup`], které navíc upraví agenty: po zapnutí jim k zapojeným
+    /// poskytovatelům přidá společnou adresu, po vypnutí ji zase odebere. `context` je délka
     /// kontextu na nové adrese.
     pub fn change_backup(&self, order: Vec<String>, context: Option<u64>) -> Result<()> {
         let before = self.backup()?;
@@ -133,12 +133,16 @@ impl ClientStore {
         let hosts = self.hosts()?;
         let address = |name: &String| hosts.get(name).map(|saved| saved.listen);
         if let Some(after) = self.backup()? {
-            let from: Vec<_> = after.order.iter().filter_map(address).collect();
-            AgentSettings::reconnect(&from, after.listen, context)
-        } else if let Some(before) = before
-            && let Some(first) = before.order.iter().find_map(address)
-        {
-            AgentSettings::reconnect(&[before.listen], first, context)
+            // Při změně pořadí už rozhodl uživatel, komu ji nechá.
+            if before.is_some() {
+                return Ok(());
+            }
+            let providers: Vec<_> = after.order.iter().filter_map(address).collect();
+            AgentSettings::add_common(&providers, after.listen, context)
+        } else if let Some(before) = before {
+            let left = |name: String| Some((address(&name)?, name));
+            let providers: Vec<_> = before.order.into_iter().filter_map(left).collect();
+            AgentSettings::remove_common(before.listen, &providers, context)
         } else {
             Ok(())
         }
