@@ -16,6 +16,6 @@ In these pages, the **provider** is the computer that runs the model and shares 
 - [Files, backup and removal](files.md): where everything is stored, moving to a new computer, uninstalling
 - [Commands](commands.md): the complete command line
 
-## What has been tested
+## Engines and apps we use
 
-Dropcord is a new project, its first public version came out in December 2026. The tested combination is Windows on ARM64 as the provider, the Basalt engine, Windows and Linux as clients, and OpenCode 2.6, Codex 0.180 and Claude Code 2.1. Other engines and apps should work where this documentation says so, but they have not been tried yet. The Mac app was installed and started automatically on clean computers, but nobody has used it every day yet.
+Dropcord is a new project, its first public version came out in December 2026. We develop it with the Basalt engine, OpenCode 2.6, Codex 0.180 and Claude Code 2.1. Other engines and apps should work where this documentation says so, but we have not tried them yet.
