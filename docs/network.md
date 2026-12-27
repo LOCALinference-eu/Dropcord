@@ -8,7 +8,7 @@
 | Provider and client | out | UDP | only for direct connections, which are usually faster |
 | Whoever runs a relay | in | TCP 80 and 443, UDP 7842 | on the relay server only |
 
-Nothing has to be opened on your router, neither for the provider nor for the client. The address of the relay is shown in Settings and in the invite dialog. The server Test is `dc00.localinference.eu`.
+Nothing has to be opened on your router, neither for the provider nor for the client. The address of the relay is shown in Settings and in the invite dialog. The free servers are [Netcup.com](https://www.netcup.com/en/server/vps-lite?ref=502765) in Germany, `dc00.localinference.eu`, and [VPS.cz](https://vps.cz/) in Czechia, `dc01.localinference.eu`. We look after both. VPS.cz gave us the second one.
 
 Local addresses never leave the computer: the engine keeps its own port and apps on the client use `127.0.0.1:11435` and higher.
 
@@ -49,9 +49,9 @@ Dropcord reads `https://dropcord.localinference.eu/version.json`, a small file w
 - To turn it off, clear **Check for new versions** in Settings, or run `dropcord updates --check false`. Both change the same setting. A running `dropcord serve` stops asking too. The button **Check for updates** works even then, because you ask yourself.
 - In a company network, allow `dropcord.localinference.eu` with port 443, or turn the check off. The proxy settings above apply here too.
 
-## Limits of the server Test
+## Limits of the free servers
 
-After 1 GB in 24 hours from one address, the server slows that address down to 50 kB per second. It does not cut anybody off. The limits may change. They apply only to this free server. If that is not enough, [run your own relay](https://dropcord.localinference.eu/self-hosted-relay/), where you decide and there is no daily limit by default.
+After 1 GB in 24 hours from one address, the server slows that address down to 50 kB per second. It does not cut anybody off. The limits may change. They apply only to the free servers, to each of them separately. If that is not enough, [run your own relay](https://dropcord.localinference.eu/self-hosted-relay/), where you decide and there is no daily limit by default. If you need a server for it, see [where to rent one](https://dropcord.localinference.eu/relay-hosting/).
 
 ## When a relay slows down
 

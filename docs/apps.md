@@ -64,9 +64,10 @@ Look for a provider called OpenAI-compatible, custom or local.
 | API key | any text, it is not checked and never leaves your computer |
 | Context length | the number shown next to the model |
 
+- **ONLYOFFICE Desktop Editors** from version 10 work too, from Dropcord 0.2.5. In AI Tools add a model with the provider OpenAI Compatible. [Step by step](https://dropcord.localinference.eu/onlyoffice-local-ai/).
 - **Web pages** cannot use the address, not even local ones opened in a browser. A desktop or server app can. A web interface works if its server part sends the requests.
 - **Apps that send requests through their own servers** cannot reach an address on your computer.
-- **A container on your computer** has its own `127.0.0.1`, so it cannot reach Dropcord outside. Run [`dropcord sandbox`](commands.md#dropcord-sandbox) inside it.
+- **A container on your computer** has its own `127.0.0.1`, so it cannot reach Dropcord outside. For an agent, run [`dropcord sandbox`](commands.md#dropcord-sandbox) inside it. For an app such as n8n or Open WebUI, run `dropcord connect` in a second container that shares its network, see [the Compose file](https://dropcord.localinference.eu/n8n-local-llm/#docker).
 - **If you use a proxy** (`HTTP_PROXY`), add `127.0.0.1` to `NO_PROXY`.
 
 ## Agents and safety

@@ -13,11 +13,12 @@ use std::{
 
 use http_body_util::BodyExt;
 use hyper::{
-    HeaderMap, Request, Response, Uri,
+    HeaderMap, Method, Request, Response, StatusCode, Uri,
     body::{Body, Bytes, Frame, Incoming, SizeHint},
     header::{
-        ACCEPT, CONTENT_ENCODING, CONTENT_TYPE, HOST, HeaderName, HeaderValue, RETRY_AFTER,
-        X_CONTENT_TYPE_OPTIONS,
+        ACCEPT, ACCESS_CONTROL_ALLOW_HEADERS, ACCESS_CONTROL_ALLOW_METHODS,
+        ACCESS_CONTROL_ALLOW_ORIGIN, CONTENT_ENCODING, CONTENT_TYPE, HOST, HeaderName, HeaderValue,
+        ORIGIN, RETRY_AFTER, X_CONTENT_TYPE_OPTIONS,
     },
     http::uri::PathAndQuery,
     service::service_fn,
@@ -31,11 +32,16 @@ use tokio::{
 
 use crate::{
     client::Live,
-    gateway::{Answer, HttpConnection, IDLE_TIMEOUT, Refusal},
+    gateway::{Answer, HttpConnection, IDLE_TIMEOUT, Refusal, full, refuse_browsers},
 };
 
 const REQUEST_HEADERS: [HeaderName; 3] = [CONTENT_TYPE, CONTENT_ENCODING, ACCEPT];
 const ANSWER_HEADERS: [HeaderName; 1] = [RETRY_AFTER];
+
+/// AI v OnlyOffice pro počítač běží v jeho okně jako stránka s tímto původem. `Origin` vyplňuje
+/// prohlížeč a schéma `onlyoffice` zná jen OnlyOffice, takže se za něj stránka z internetu
+/// vydávat nemůže. Jiný původ sem nepatří, hlavně ne `null` a `*`.
+const ONLYOFFICE: HeaderValue = HeaderValue::from_static("onlyoffice://plugin");
 
 /// Jak dlouho se po konci odpovědi ještě čtou data od aplikace. Kdyby se spojení zavřelo
 /// s nepřečtenými daty, systém by mohl zahodit i odpověď, například odmítnutí příliš
@@ -66,10 +72,21 @@ where
     F: Future<Output = Result<Answer, Refusal>> + Send + 'static,
 {
     let _ = tcp.set_nodelay(true);
-    let service = service_fn(|request| {
-        let answer = answer(request);
+    let service = service_fn(|mut request| {
+        let onlyoffice = admit_onlyoffice(&mut request);
+        let answer = match onlyoffice && request.method() == Method::OPTIONS {
+            true => Err(permission(&request)),
+            false => Ok(answer(request)),
+        };
         Box::pin(async move {
-            let mut answer = answer.await.unwrap_or_else(Refusal::into_answer);
+            let answer = match answer {
+                Ok(answer) => answer.await,
+                Err(permission) => permission,
+            };
+            let mut answer = answer.unwrap_or_else(Refusal::into_answer);
+            if onlyoffice {
+                answer.headers_mut().insert(ACCESS_CONTROL_ALLOW_ORIGIN, ONLYOFFICE);
+            }
             // Prohlížeč otevřený na místní adrese nemá v odpovědi hledat stránku.
             let nosniff = HeaderValue::from_static("nosniff");
             answer.headers_mut().insert(X_CONTENT_TYPE_OPTIONS, nosniff);
@@ -87,6 +104,31 @@ where
         let _ = tcp.shutdown().await;
         let _ = timeout(LINGER, copy(&mut tcp, &mut sink())).await;
     }
+}
+
+/// Pozná požadavek z OnlyOffice a odebere z něj, co by ho dál prozradilo jako stránku.
+/// Kontrola jména v `Host` platí i pro něj.
+fn admit_onlyoffice<B>(request: &mut Request<B>) -> bool {
+    let headers = request.headers_mut();
+    let known = headers.get(ORIGIN) == Some(&ONLYOFFICE);
+    if known {
+        headers.remove(ORIGIN);
+        headers.remove("sec-fetch-site");
+    }
+    known
+}
+
+/// Odpověď na dotaz, kterým si prohlížeč v OnlyOffice předem ověří, že smí požadavek poslat.
+fn permission<B>(request: &Request<B>) -> Result<Answer, Refusal> {
+    refuse_browsers(request.headers())?;
+    let mut answer = Response::new(full(Bytes::new()));
+    *answer.status_mut() = StatusCode::NO_CONTENT;
+    let headers = answer.headers_mut();
+    let methods = HeaderValue::from_static("GET, POST, OPTIONS");
+    headers.insert(ACCESS_CONTROL_ALLOW_METHODS, methods);
+    let allowed = HeaderValue::from_static("Authorization, Content-Type");
+    headers.insert(ACCESS_CONTROL_ALLOW_HEADERS, allowed);
+    Ok(answer)
 }
 
 /// Pošle požadavek hostiteli. Zahozením se zruší i stream k němu.

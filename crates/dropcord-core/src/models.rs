@@ -25,6 +25,14 @@ pub struct EngineModel {
     pub owner: Option<String>,
 }
 
+impl EngineModel {
+    /// Který z modelů počítač sdílí, viz [`shared`]. `chosen` je [`crate::Engine::model`].
+    pub fn shared<'a>(models: &'a [Self], chosen: Option<&str>) -> Option<&'a Self> {
+        let loaded = models.iter().filter(|model| model.loaded == Some(true));
+        loaded.min_by_key(|model| Some(&*model.name) != chosen)
+    }
+}
+
 /// Vlastník modelu u enginů, které načítají podle požadavku a stav v tomto seznamu nehlásí:
 /// oMLX, Ollama a LM Studio.
 const ON_DEMAND: [&str; 3] = ["omlx", "library", "organization_owner"];
@@ -122,14 +130,13 @@ pub(crate) fn read(list: Vec<Value>, chosen: Option<&str>) -> Vec<(EngineModel, 
     models.collect()
 }
 
-/// Načtené modely v pořadí, v jakém se nabízejí. První z nich je za názvem `auto`.
-fn loaded(list: Vec<Value>, chosen: Option<&str>) -> Vec<(String, Value)> {
+/// Model, který počítač sdílí. Je jen jeden, i když jich má engine načtených víc: ten vybraný,
+/// jinak první. Má tak pro sebe celý výkon a jeho cache nikdo nevytlačí.
+fn shared(list: Vec<Value>, chosen: Option<&str>) -> Option<(String, Value)> {
     let models = read(list, chosen).into_iter();
     let loaded = models.filter(|(model, _)| model.loaded == Some(true));
-    let mut loaded: Vec<_> = loaded.map(|(model, value)| (model.name, value)).collect();
-    // Řazení zachová pořadí ostatních.
-    loaded.sort_by_key(|(name, _)| Some(&**name) != chosen);
-    loaded
+    // Z více stejných vrátí první.
+    loaded.map(|(model, value)| (model.name, value)).min_by_key(|(name, _)| Some(&**name) != chosen)
 }
 
 /// Určí model pro požadavek, nebo ho odmítne, když by engine musel něco načíst.
@@ -140,17 +147,17 @@ pub(crate) fn choose(
 ) -> Result<(String, Value), Refusal> {
     let silent = |model: &Value| model["status"]["value"].is_null();
     let unknown = !list.is_empty() && list.iter().all(silent);
-    let mut models = loaded(list, chosen).into_iter();
+    let shared = shared(list, chosen);
     let found = match requested {
-        Models::AUTO => models.next(),
+        Models::AUTO => shared,
         // Zařízení zná jen zkrácený název, dříve ale dostávalo i celou cestu.
-        name => models.find(|(model, _)| model == name || shown_name(model) == name),
+        name => shared.filter(|(model, _)| model == name || shown_name(model) == name),
     };
     found.ok_or_else(|| {
         let message = match requested {
             Models::AUTO if unknown => "the provider has not chosen a model to share yet".into(),
             Models::AUTO => "the provider has no model loaded right now".into(),
-            name => format!("the provider does not have the model {name} loaded right now"),
+            name => format!("the provider does not share the model {name} right now"),
         };
         Refusal::new(StatusCode::SERVICE_UNAVAILABLE, "model_not_loaded", message)
     })
@@ -159,10 +166,10 @@ pub(crate) fn choose(
 /// Seznam pro zařízení, jen s [vybranými údaji](shown_model). `auto` je první a má vlastnosti
 /// modelu, který za ním právě je.
 pub(crate) fn offer(list: Vec<Value>, chosen: Option<&str>, allowed: &Models) -> Vec<Value> {
-    let loaded = loaded(list, chosen);
-    let auto = loaded.first().filter(|_| allowed.allows(Models::AUTO));
+    let shared = shared(list, chosen);
+    let auto = shared.as_ref().filter(|_| allowed.allows(Models::AUTO));
     let auto = auto.map(|(name, model)| shown_model(Models::AUTO, shown_name(name), model));
-    let named = loaded.iter().filter(|(name, _)| name != Models::AUTO && allowed.allows(name));
+    let named = shared.iter().filter(|(name, _)| name != Models::AUTO && allowed.allows(name));
     let named = named.map(|(name, model)| shown_model(shown_name(name), shown_name(name), model));
     auto.into_iter().chain(named).collect()
 }
@@ -243,17 +250,32 @@ mod tests {
     }
 
     #[test]
-    fn list_shows_only_loaded_and_allowed_models() {
+    fn only_one_loaded_model_is_shared() {
         let list = || vec![model("a", "unloaded"), model("b", "loaded"), model("c", "loaded")];
         let names = |allowed: &Models| {
             let offered = offer(list(), None, allowed);
             offered.iter().map(|m| m["id"].as_str().unwrap().to_owned()).collect::<Vec<_>>()
         };
-        assert_eq!(names(&Models::All), ["auto", "b", "c"]);
+        assert_eq!(names(&Models::All), ["auto", "b"]);
         assert_eq!(names(&Models::auto()), ["auto"]);
-        assert_eq!(names(&Models::Only(["a".to_owned(), "c".to_owned()].into())), ["c"]);
+        assert!(names(&Models::Only(["a".to_owned(), "c".to_owned()].into())).is_empty());
+        assert_eq!((chosen(&list(), "b").as_deref(), chosen(&list(), "c")), (Some("b"), None));
+        assert_eq!(name(choose(list(), Some("c"), "c")).as_deref(), Some("c"));
         let auto = &offer(list(), None, &Models::auto())[0];
         assert_eq!((&auto["name"], &auto["context_length"]), (&json!("auto (b)"), &json!(1000)));
+    }
+
+    /// Gufo uvádí jen to, co běží, a stav modelu k tomu nehlásí.
+    #[test]
+    fn gufo_with_one_model_needs_no_choice() {
+        let text = json!({"id": "qwen", "object": "model", "created": 1, "owned_by": "gufo",
+            "context_length": 131_072, "architecture": {"input_modalities": ["text"]}});
+        assert_eq!(chosen(std::slice::from_ref(&text), "auto").as_deref(), Some("qwen"));
+        assert_eq!(context(&text), Some(131_072));
+        let speech = json!({"id": "tts", "object": "model", "owned_by": "gufo"});
+        let both = vec![text, speech];
+        assert_eq!(chosen(&both, "auto"), None);
+        assert_eq!(name(choose(both, Some("qwen"), "auto")).as_deref(), Some("qwen"));
     }
 
     /// Tvar podle zdrojového kódu oMLX z 24. 12. 2026.

@@ -83,7 +83,7 @@ Lists the relay servers you can choose from, with their countries, and the addre
 | `--max-concurrent <number>` | requests at once, 2 by default |
 | `--ends <when>` | [when the access ends](sharing.md#when-the-access-ends): `30d`, `12h`, a day like `2027-01-31`, or `never`, which is the default |
 | `--model <name>` | [exact names](models.md#exact-names), can be repeated, `auto` by default |
-| `--all-models` | every model you have loaded |
+| `--all-models` | whatever you share, also under its exact name |
 
 For the first three limits, 0 means no limit.
 
@@ -98,6 +98,10 @@ For the first three limits, 0 means no limit.
 | `dropcord devices remove <name>` | remove the device or cancel its unused link |
 
 Changes apply within a second.
+
+### dropcord model
+
+`dropcord model` shows which model is shared and which others the engine has. `dropcord model <name>` lets the engine load another one and shares it with everyone instead. Links and limits stay. It ends when the model is ready, which can take a few minutes. It works with [Basalt, oMLX and llama.cpp](models.md#when-the-provider-changes-the-model).
 
 ### dropcord pause and resume
 

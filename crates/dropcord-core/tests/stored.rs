@@ -329,6 +329,62 @@ async fn chosen_model_changes_without_a_restart() {
 }
 
 #[tokio::test]
+async fn provider_switches_the_model_for_everyone() {
+    let setup = Setup::new().await;
+    let status = |list: &[(&'static str, &'static str)]| {
+        *setup.engine.models.lock().unwrap() = list.to_vec();
+    };
+    status(&[("maly", "loaded"), ("velky", "unloaded"), ("chyba", "unloaded")]);
+    let _host = setup.host().await;
+    let mut clients = Vec::new();
+    for name in ["petr", "jana"] {
+        setup.pair(&setup.invite(name, Policy::new(Models::auto()))).await.unwrap();
+    }
+    clients.push(setup.connect("Hostitel").await);
+    let addr = clients[0].local_addr();
+    let devices = || setup.store.load().unwrap().unwrap().devices;
+    let before = devices();
+    let asked = || setup.engine.seen.lock().unwrap().last().unwrap().clone();
+    assert_eq!(chat(addr, "auto").await.status, 200);
+    assert!(asked().1.contains(r#""model":"maly""#));
+
+    // Požadavek zařízení uprostřed výměny počká a dostane už nový model.
+    let switch = setup.store.switch_model("velky");
+    let ask = async {
+        tokio::time::sleep(Duration::from_millis(1800)).await;
+        let settings = setup.store.load().unwrap().unwrap();
+        assert_eq!(settings.switching_to(), Some("velky"));
+        chat(addr, "auto").await
+    };
+    let (switched, answer) = tokio::join!(switch, ask);
+    switched.unwrap();
+    assert_eq!(answer.status, 200, "{}", answer.text);
+    assert!(asked().1.contains(r#""model":"velky""#), "{:?}", asked());
+    let settings = setup.store.load().unwrap().unwrap();
+    assert_eq!((settings.switching_to(), settings.model.as_deref()), (None, Some("velky")));
+    assert_eq!(devices(), before);
+
+    // Co se nepovede, nechá nabídku, jak byla.
+    let count = setup.engine.count();
+    let missing = setup.store.switch_model("neni").await.unwrap_err();
+    assert!(matches!(missing, Error::UnknownName(_)), "{missing}");
+    assert_eq!(setup.engine.count(), count);
+    let failed = setup.store.switch_model("chyba").await.unwrap_err();
+    assert!(failed.to_string().contains("malo pameti"), "{failed}");
+    let settings = setup.store.load().unwrap().unwrap();
+    assert_eq!((settings.switching_to(), settings.model.as_deref()), (None, Some("velky")));
+
+    status(&[("maly", "omlx-loaded"), ("velky", "omlx")]);
+    setup.store.switch_model("velky").await.unwrap();
+    assert!(asked().0.starts_with("POST /v1/models/velky/load "), "{:?}", asked());
+
+    // Engine, který to neumí, například Ollama.
+    status(&[("maly", ""), ("velky", "")]);
+    let refused = setup.store.switch_model("maly").await.unwrap_err();
+    assert!(matches!(refused, Error::CannotLoad), "{refused}");
+}
+
+#[tokio::test]
 async fn sharing_can_be_paused_for_everyone() {
     let setup = Setup::new().await;
     let host = setup.host().await;

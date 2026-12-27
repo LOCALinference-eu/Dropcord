@@ -1,6 +1,6 @@
 Dropcord is an extension cord for local AI models: your computer runs the model, and your other devices or friends use it over an encrypted connection. No account, no open ports and no telemetry.
 
-The engine we have tested is [Basalt](https://basaltllm.com). Dropcord also looks for Halogen, oMLX, llama.cpp, vLLM, LM Studio and Ollama, which we have not tried yet. If something does not work, please [open an issue](https://github.com/LOCALinference-eu/Dropcord/issues).
+The engine we have tested is [Basalt](https://basaltllm.com). Dropcord also looks for Gufo, oMLX, llama.cpp, vLLM, LM Studio and Ollama, which we have not tried yet. If something does not work, please [open an issue](https://github.com/LOCALinference-eu/Dropcord/issues).
 
 ## Which file to download
 
@@ -17,7 +17,7 @@ The engine we have tested is [Basalt](https://basaltllm.com). Dropcord also look
 The ZIP files are for Windows without installing.
 
 - **Windows:** if the browser warns you, choose to keep the file, and if Windows does, click **More info**, then **Run anyway**.
-- **Mac:** the first time, allow it in **System Settings → Privacy & Security → Open Anyway**.
+- **Mac:** open it once, macOS refuses. Then allow it in **System Settings → Privacy & Security → Open Anyway**, on macOS 11 and 12 in **System Preferences → Security & Privacy → General**.
 
 ## Check the file
 

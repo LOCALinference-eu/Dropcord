@@ -12,7 +12,7 @@ Errors have the same shape as those from OpenAI and Anthropic, so apps can show 
 | 400 | `invalid_request` | a request can contain only one prompt | send the prompts one by one |
 | 400 | `context_length_exceeded` | prompt is too long: … | shorten the conversation, most agents do it by themselves |
 | 400 | `engine_error` | the provider's engine refused the request, it may not support something the app sent | try without images or tools, or ask the provider to look at the messages of their engine |
-| 403 | `browser_refused` | requests from web pages are not allowed | use a desktop app, or a web app whose server part sends the requests. The address has to be `127.0.0.1` or `localhost`, another name is refused too |
+| 403 | `browser_refused` | requests from web pages are not allowed | use a desktop app, or a web app whose server part sends the requests. The address has to be `127.0.0.1` or `localhost`, another name is refused too. ONLYOFFICE Desktop Editors need Dropcord 0.2.5 or newer on the same computer |
 | 403 | `device_not_allowed` | this device is not allowed | the provider removed your access, ask for a new link |
 | 403 | `access_ended` | your access has ended, ask the provider to extend it | the provider gave you access [until a certain day](sharing.md#when-the-access-ends). When they extend it, it works again without a new link |
 | 403 | `device_paused` | the provider paused access for this device | ask the provider |
@@ -29,7 +29,7 @@ Errors have the same shape as those from OpenAI and Anthropic, so apps can show 
 | 502 | `engine_unavailable` | the provider's engine is not responding correctly | the provider has to start or check the engine |
 | 503 | `model_not_loaded` | the provider has no model loaded right now | wait until they load one |
 | 503 | `model_not_loaded` | the provider has not chosen a model to share yet | they have to choose the model in Dropcord |
-| 503 | `model_not_loaded` | the provider does not have the model … loaded right now | use `auto` |
+| 503 | `model_not_loaded` | the provider does not share the model … right now | use `auto` |
 | 503 | `sharing_paused` | the provider paused sharing, try again later | they need the model, are on battery, share only at certain times or are just updating Dropcord |
 | 503 | `no_provider_available` | no provider can answer right now (…) | with [automatic switching](providers.md#automatic-switching), nobody in the order could answer. The brackets say why for each of them |
 | 503 | `queue_timeout` | the engine is busy, try again later | too many people use it at once, or the provider [uses the model alone](sharing.md#your-own-use-first) |

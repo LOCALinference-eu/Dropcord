@@ -569,6 +569,8 @@ pub struct HostView {
     has_engine_key: bool,
     parallel: usize,
     model: Option<String>,
+    /// Model, na který se právě přechází.
+    switching: Option<String>,
     share_on_battery: bool,
     owner_first: bool,
     schedule: Schedule,
@@ -651,6 +653,7 @@ impl HostView {
             engine: settings.engine,
             has_engine_key: settings.engine_key.is_some(),
             parallel: settings.parallel,
+            switching: settings.switching_to().map(ToOwned::to_owned),
             model: settings.model,
             share_on_battery: settings.share_on_battery,
             owner_first: settings.owner_first,

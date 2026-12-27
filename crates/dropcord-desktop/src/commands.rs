@@ -197,6 +197,14 @@ pub async fn choose_model(core: State<'_, &'static App>, model: Option<String>) 
     })
 }
 
+/// Nechá engine načíst jiný model a sdílí ho všem místo dosavadního. Skončí, až je připravený.
+#[tauri::command]
+pub async fn switch_model(core: State<'_, &'static App>, model: String) -> Answer {
+    let switched = core.host.switch_model(&model).await.map_err(text);
+    core.changed.notify_one();
+    switched
+}
+
 #[tauri::command]
 pub async fn share_on_battery(core: State<'_, &'static App>, allowed: bool) -> Answer {
     change(&core, |settings| {

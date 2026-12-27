@@ -1,5 +1,14 @@
 # What is new in Dropcord
 
+## 0.2.5 (2026-12-27)
+
+- **Change the model you share.** Click Change model in the window and choose another one. Your engine loads it, everyone you invited gets it automatically, and nobody needs a new link. Requests that come in the meantime wait. It works with Basalt, oMLX and llama.cpp, on the command line it is dropcord model.
+- **One computer shares one model.** It gets all the memory and power, so several people can use it at once and long conversations continue quickly. To share more models, share each from its own computer.
+- **A second free relay server, in Prague.** It is called VPS.cz. The one in Nuremberg was called Test until now and its new name is Netcup.com. If you share a model, choose the closer one in Settings. Devices you already invited learn about it by themselves.
+- **You see where each server is.** The list shows the city and the flag of the country. We look after all servers in it.
+- **AI in ONLYOFFICE.** The AI Tools in ONLYOFFICE Desktop Editors can use a shared model. Choose OpenAI Compatible there and enter the address from Any other app.
+- **Easier to get a relay server of your own.** Where you choose a server, there are links to where to rent one and how to set it up.
+
 ## 0.2.3 (2026-12-26)
 
 - **You can see when a model is not available.** OpenCode and other apps that reload the list of models show OFFLINE before its name, for example OFFLINE flash-next (Tom), and take it away when the model is back. OpenCode also remembers the last known model and its context length, so it no longer shows 32K while the other computer is off.

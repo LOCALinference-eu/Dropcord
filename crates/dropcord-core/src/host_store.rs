@@ -22,6 +22,7 @@ use crate::{
     load_or_create_key,
     pairing::{Secret, check_name, fingerprint},
     pause::on_battery,
+    switch::Switching,
 };
 
 /// Jak rychle běžící hostitel převezme změnu souboru.
@@ -54,6 +55,9 @@ pub struct HostSettings {
     /// Model vybraný ručně, viz [`Engine::model`].
     #[serde(default)]
     pub model: Option<String>,
+    /// Právě probíhající výměna modelu. Jindy se neukládá, aby soubor přečetla i starší verze.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub switching: Option<Switching>,
     /// Ruční pozastavení, viz [`HostSettings::pause`].
     #[serde(default)]
     pub pause: Option<Pause>,
@@ -172,6 +176,7 @@ impl HostSettings {
             engine_key: None,
             parallel: 4,
             model: None,
+            switching: None,
             pause: None,
             share_on_battery: false,
             owner_first: false,
@@ -188,6 +193,12 @@ impl HostSettings {
             parallel: self.parallel,
             model: self.model.clone(),
         }
+    }
+
+    /// Model, na který se právě přechází.
+    pub fn switching_to(&self) -> Option<&str> {
+        let switching = self.switching.as_ref().filter(|switching| switching.until > now());
+        switching.map(|switching| switching.model.as_str())
     }
 
     /// Změní relay. Kdo zná jen ten dosavadní, najde hostitele ještě nějakou dobu i tam a nový
@@ -568,6 +579,7 @@ impl Shared {
                 let waiting = waiting.collect();
                 self.waiting.send_if_modified(|known| replace(known, waiting));
                 self.choose_model(settings.model.clone());
+                self.set_switching(settings.switching_to().is_some());
                 self.set_owner_first(settings.owner_first);
                 self.set_paused(settings.paused(on_battery()));
                 self.set_devices(policies(settings));
@@ -597,7 +609,7 @@ fn policies(settings: HostSettings) -> BTreeMap<EndpointId, Policy> {
     settings.devices.into_iter().map(|(id, device)| (id, device.policy)).collect()
 }
 
-fn now() -> u64 {
+pub(crate) fn now() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs()
 }
 

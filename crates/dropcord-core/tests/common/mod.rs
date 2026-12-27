@@ -167,6 +167,15 @@ impl FakeEngine {
     }
 }
 
+/// Jak dlouho falešný engine načítá model.
+const LOADING: Duration = Duration::from_millis(1500);
+
+/// Zda jde o žádost o načtení modelu, a jestli ve tvaru pro oMLX.
+fn load_order(first: &str) -> Option<bool> {
+    let omlx = first.starts_with("POST /v1/models/") && first.contains("/load ");
+    (omlx || first.starts_with("POST /models/load ")).then_some(omlx)
+}
+
 /// Co engine hlásí o své práci. Požadavky zařízení počítá `sent`.
 #[derive(Clone)]
 struct Activity {
@@ -264,6 +273,28 @@ async fn answer(
                 respond("200 OK", "application/json", &list)
             }
         }
+    } else if let Some(omlx) = load_order(&first) {
+        let asked = |name: &str| match omlx {
+            true => first.contains(&format!("/v1/models/{name}/load ")),
+            false => body.contains(&format!(r#""model":"{name}""#)),
+        };
+        tokio::time::sleep(LOADING).await;
+        let mut models = models.lock().unwrap();
+        if models.iter().any(|(_, status)| status.is_empty()) {
+            respond("404 Not Found", "application/json", "{}")
+        } else if asked("chyba") {
+            respond(
+                "503 Service Unavailable",
+                "application/json",
+                r#"{"error":{"message":"malo pameti"}}"#,
+            )
+        } else {
+            let (on, off) = if omlx { ("omlx-loaded", "omlx") } else { ("loaded", "unloaded") };
+            for (name, status) in models.iter_mut() {
+                *status = if asked(name) { on } else { off };
+            }
+            respond("200 OK", "application/json", r#"{"success":true}"#)
+        }
     } else if body.contains("\"mlci\"") {
         let _ = read.read(&mut [0]).await;
         let _ = abandoned.send(());
@@ -317,8 +348,16 @@ pub async fn post(addr: SocketAddr, path: &str, body: &str) -> Answer {
     raw(addr, &head, body.as_bytes()).await
 }
 
+/// Model a zprávy požadavku. Sdílí se jen jeden model, chování enginu proto určí obsah zprávy.
+pub fn asking(model: &str) -> String {
+    match model {
+        "mlci" | "nekonecny" | "chyba" => format!(r#""model":"auto","messages":["{model}"]"#),
+        model => format!(r#""model":"{model}","messages":[]"#),
+    }
+}
+
 pub async fn chat(addr: SocketAddr, model: &str) -> Answer {
-    post(addr, "/v1/chat/completions", &format!(r#"{{"model":"{model}","messages":[]}}"#)).await
+    post(addr, "/v1/chat/completions", &format!("{{{}}}", asking(model))).await
 }
 
 pub async fn get(addr: SocketAddr, path: &str) -> Answer {
@@ -328,7 +367,7 @@ pub async fn get(addr: SocketAddr, path: &str) -> Answer {
 /// Začne požadavek a vrátí otevřené spojení. U streamu počká na první data.
 pub async fn open(addr: SocketAddr, model: &str) -> TcpStream {
     let mut tcp = TcpStream::connect(addr).await.unwrap();
-    let body = format!(r#"{{"model":"{model}","stream":true,"messages":[]}}"#);
+    let body = format!(r#"{{{},"stream":true}}"#, asking(model));
     let head = format!(
         "POST /v1/chat/completions HTTP/1.1\r\nhost: {addr}\r\n\
          content-type: application/json\r\ncontent-length: {}\r\n\r\n",

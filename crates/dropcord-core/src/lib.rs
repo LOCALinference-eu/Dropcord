@@ -32,6 +32,7 @@ mod request;
 mod schedule;
 mod served;
 mod slowdown;
+mod switch;
 mod update_file;
 mod updates;
 mod usage;
@@ -62,6 +63,7 @@ pub use relay_load::{RelayLoad, Slowed};
 pub use schedule::{Schedule, end_text};
 pub use served::{Offer, ServedModel, local_offer};
 pub use slowdown::{Notices, Slowdown};
+pub use switch::Switching;
 pub use update_file::{DownloadedUpdate, can_check_updates, download_update};
 pub use updates::{News, Update, Updates, report_address};
 
@@ -125,6 +127,10 @@ pub enum Error {
     Update(&'static str),
     #[error("the engine at {0} is not responding correctly")]
     Engine(std::net::SocketAddr),
+    #[error("this engine does not load models on request. Load the model in the engine itself")]
+    CannotLoad,
+    #[error("the engine did not load the model: {0}")]
+    ModelNotLoaded(String),
 }
 
 pub type Result<T, E = Error> = std::result::Result<T, E>;

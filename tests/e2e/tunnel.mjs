@@ -55,10 +55,13 @@ const backend = http.createServer(async (req, res) => {
   for await (const c of req) chunks.push(c);
   const body = Buffer.concat(chunks);
   res.setHeader('content-type', 'application/json');
-  if (req.url === '/v1/models') return res.end(JSON.stringify({ data: ['test', 'hash', 'think', 'tajny', 'nenacteny'].map((id) => ({ id, status: { value: id === 'nenacteny' ? 'unloaded' : 'loaded' } })) }));
+  if (req.url === '/v1/models') return res.end(JSON.stringify({ data: ['test', 'tajny', 'nenacteny'].map((id) => ({ id, status: { value: id === 'nenacteny' ? 'unloaded' : 'loaded' } })) }));
   const { model, messages } = JSON.parse(body);
-  if (model === 'hash') return res.end(JSON.stringify({ hash: sha256(messages[0].content) }));
-  if (model === 'think') return; // dlouho počítá a nic neposílá
+  // Sdílí se jeden model, chování proto určuje začátek zprávy.
+  const [, kind, text] = messages[0].content.match(/^(?:(hash|think):)?([^]*)$/);
+  if (model !== 'test') return res.writeHead(500).end('{}');
+  if (kind === 'hash') return res.end(JSON.stringify({ hash: sha256(text) }));
+  if (kind === 'think') return; // dlouho počítá a nic neposílá
   res.writeHead(200, { 'content-type': 'text/event-stream' });
   for (let i = 0; i < 20 && !res.destroyed; i++) { res.write(`data: {"choices":[{"delta":{}}],"sent":${Date.now()}}\n\n`); await sleep(50); }
   res.end('data: [DONE]\n\n');
@@ -95,14 +98,14 @@ await new Promise((r) => tap.listen(PORT.tap, '127.0.0.1', r));
 const cli = async (name, args, env = {}) => (await promisify(execFile)(appBin, [...args, '--data-dir', file(name)], { env: { ...process.env, RELAY_TOKEN: '', ...env } })).stdout;
 const fails = (...args) => cli(...args).then(() => '', (err) => err.stderr);
 const setup = (name, relay, token) => cli(name, ['setup', '--relay', relay, '--engine', `127.0.0.1:${PORT.backend}`, '--parallel', '64', '--name', 'Hostitel', '--relay-name', 'Firma', '--share-on-battery', 'true'], { RELAY_TOKEN: token });
-const link = async (device, ...limits) => (await cli('host', ['pair', device, '--model', 'test', '--model', 'hash', '--model', 'think', '--model', 'nenacteny', '--model', 'auto', '--max-concurrent', '32', ...limits])).match(/dropcord:\S+/)[0];
+const link = async (device, ...limits) => (await cli('host', ['pair', device, '--model', 'test', '--model', 'nenacteny', '--model', 'auto', '--max-concurrent', '32', ...limits])).match(/dropcord:\S+/)[0];
 const ca = ['--relay-ca', file('ca.crt')];
 const serve = (extra, name = 'host') => run(appBin, ['serve', '--data-dir', file(name), ...extra]);
 const connect = (name, port, extra, ...target) => run(appBin, ['connect', ...target, '--data-dir', file(name), '--listen', `127.0.0.1:${port}`, ...extra]);
 const clientId = (child) => child.log.match(/client ([0-9a-f]{64})/)[1];
 
 const models = (port) => fetch(`http://127.0.0.1:${port}/v1/models`);
-const payload = (model, content, stream) => ({ method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model, stream, messages: [{ role: 'user', content }] }) });
+const payload = (kind, content, stream, special = ['hash', 'think'].includes(kind), model = special ? 'test' : kind) => ({ method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model, stream, messages: [{ role: 'user', content: special ? `${kind}:${content}` : content }] }) });
 const chat = (port, ...args) => fetch(`http://127.0.0.1:${port}/v1/chat/completions`, payload(...args));
 async function stream(port) {
   const started = Date.now(); const delays = []; let first;
@@ -135,7 +138,7 @@ try {
   console.log('--- jen přes relay');
   check('bez nastavení se sdílení nespustí', (await fails('host', ['serve'])).includes('dropcord setup'));
   const shown = await setup('host', TLS_RELAY, TOKEN);
-  check('nastavení neukáže token a najde modely', !shown.includes(TOKEN) && shown.includes('shared model: test, hash, think, tajny\n') && shown.includes('not shared: nenacteny'), shown.trim().split('\n').join(' | '));
+  check('nastavení neukáže token a najde modely', !shown.includes(TOKEN) && shown.includes('shared model: test\n') && shown.includes('loaded, but not shared: tajny') && shown.includes('not loaded, so not shared: nenacteny'), shown.trim().split('\n').join(' | '));
   const data = async (...args) => JSON.parse(await cli('host', [...args, '--json']));
   const stopped = await data('status');
   check('stav řekne, že sdílení neběží, a co s tím', !stopped.ready && !stopped.running && stopped.problems.some((p) => p.fix.includes('dropcord serve')) && stopped.shared_models.includes('test'), JSON.stringify(stopped.problems));
@@ -165,7 +168,7 @@ try {
   await sleep(1500); const works = await data('status'), known = (await data('devices')).devices;
   check('stav běžícího sdílení', works.ready && works.relay.state === 'connected' && works.devices.connected === 2 && known.every((d) => d.connected === 'relay'), JSON.stringify(works.devices));
   const offered = (await (await models(21001)).json()).data.map((m) => m.id);
-  check('nabízejí se jen vybrané a načtené modely', offered.join() === 'auto,test,hash,think', offered.join(', '));
+  check('nabízí se jen jeden model', offered.join() === 'auto,test', offered.join(', '));
   check('klient ukáže skutečný model', await a.waitFor('model: test\n') && a.log.includes('model name for your apps: auto'));
   const count = seen.length;
   check('nenabízený model je odmítnut', (await chat(21001, 'tajny', '')).status === 404 && seen.length === count);

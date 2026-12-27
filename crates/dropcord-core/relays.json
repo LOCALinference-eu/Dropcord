@@ -1,12 +1,25 @@
 [
   {
     "id": "test",
-    "name": "Test",
+    "short": "netcup",
+    "name": "Netcup.com",
     "url": "https://dc00.localinference.eu",
     "provider": "localinference.eu",
     "country": "Germany",
+    "city": "Nuremberg",
     "promo_code": null,
     "buy_url": null,
     "status": "dc00.localinference.eu:8080"
+  },
+  {
+    "id": "vps-cz",
+    "name": "VPS.cz",
+    "url": "https://dc01.localinference.eu",
+    "provider": "VPS.cz",
+    "country": "Czechia",
+    "city": "Prague",
+    "promo_code": null,
+    "buy_url": null,
+    "status": "dc01.localinference.eu:8080"
   }
 ]

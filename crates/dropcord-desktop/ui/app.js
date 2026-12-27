@@ -13,6 +13,8 @@ let autostart = false;
 /// Zda engine hlásí, co dělá. `null`, dokud se to neví.
 let reports = null;
 let engine = { models: null, name: null, error: null };
+/// Model, na který toto okno právě přechází.
+let switching = null;
 /// Vytížení a odezva serverů z nabídky podle jejich označení, `null` u serveru, který neodpovídá.
 const loads = {};
 
@@ -348,6 +350,29 @@ const rounded = new Intl.NumberFormat("en", { notation: "compact", maximumFracti
 const contextText = (context) => context ? `${rounded.format(context)} context` : null;
 const joined = (...parts) => parts.filter(Boolean).join(", ");
 
+/// Nechá engine načíst jiný model. Okno mezitím ukazuje, že se mění, chybu ohlásí `call`.
+async function switchModel(model) {
+  closeDialog();
+  switching = model;
+  render();
+  const done = await call("switch_model", { model });
+  switching = null;
+  await askEngine();
+  render();
+  if (done !== undefined) toast(`You are now sharing ${model}`);
+}
+
+function modelDialog(current, others) {
+  const name = engine.name ?? "your engine";
+  const select = h("select", {}, others.map((model) => h("option", { value: model.name }, joined(model.name, contextText(model.context)))));
+  openDialog(onSubmit(h("form", {}, title("Change the model you share", "model"),
+    field("New model", select),
+    h("p", {}, `${sentence(name)} loads it now${current ? ` instead of ${current.name}` : ""}. Everyone you invited gets the new model automatically, their links and limits stay.`),
+    h("p", { class: "muted small" }, "Answers in progress finish first. New requests wait until the model is loaded, which can take a few minutes."),
+    h("div", { class: "row end" }, button("Cancel", closeDialog), submitButton("Load and share"))),
+  () => switchModel(select.value)));
+}
+
 /// Co se právě nabízí. Nic jiného než načtený model to být nemůže.
 function modelSection(host) {
   const name = engine.name ?? "your engine";
@@ -359,26 +384,31 @@ function modelSection(host) {
   }
   if (!engine.models) return section(h("p", { class: "empty" }, "Checking which model is loaded"));
 
+  const next = switching ?? host.switching;
+  if (next) {
+    return section(h("ul", { class: "list" }, h("li", {}, h("div", { class: "grow" }, h("h3", {}, next),
+      h("p", { class: "muted" }, `Loading in ${name}. Requests wait until it is ready.`)), h("span", { class: "tag wait" }, "Loading"))));
+  }
   const loaded = engine.models.filter((model) => model.loaded === true);
   const silent = engine.models.length > 0 && engine.models.every((model) => model.loaded === null);
   const chosen = loaded.find((model) => model.name === host.model) ?? loaded[0];
   const [kind] = sharing(host);
   const tag = { good: "Available", wait: "Paused", bad: "Not available" }[kind];
   const choices = silent || (host.model && !engine.models.some((model) => model.loaded === false)) ? engine.models : loaded;
-  const waiting = engine.models.filter((model) => model.loaded === false).map((model) => model.name);
+  const waiting = engine.models.filter((model) => model.loaded === false);
+  const change = waiting.length > 0 && button(chosen ? "Change model" : "Load a model", () => modelDialog(chosen, waiting));
   return section(
     chosen ? h("ul", { class: "list" }, h("li", {}, h("div", { class: "grow" }, h("h3", {}, chosen.name),
       h("p", { class: "muted" }, joined(`Loaded in ${name}`, contextText(chosen.context)))),
-      h("span", { class: `tag ${kind}` }, kind === "wait" && !host.paused ? "Connecting" : tag)))
+      h("span", { class: `tag ${kind}` }, kind === "wait" && !host.paused ? "Connecting" : tag), change))
       : h("p", { class: "empty" }, silent ? `Choose the model to share. ${sentence(name)} does not say which one is loaded.`
-        : `No model is loaded, so nothing is shared. Load one in ${name} and it is shared automatically.`),
+        : `No model is loaded, so nothing is shared. Load one and it is shared automatically.`),
+    !chosen && change && h("div", {}, change),
     choices.length > 1 && field(silent ? "Model to share" : "Several models are loaded. Share this one:", h("select", {
       onchange: (event) => call("choose_model", { model: event.target.value || null }),
     }, !chosen && h("option", { value: "" }, "Not chosen"), choices.map((model) =>
       h("option", { value: model.name, selected: model.name === chosen?.name }, model.name)))),
-    chosen && !silent && waiting.length === 0 && h("p", { class: "muted small" }, `Load a different model in ${name} and it is shared automatically.`),
-    waiting.length > 0 && h("p", { class: "muted small" },
-      `Not shared, because not loaded: ${waiting.join(", ")}. ${chosen ? `Switch models in ${name} and the new one is shared automatically.` : ""}`));
+    chosen && !silent && waiting.length === 0 && h("p", { class: "muted small" }, `Load a different model in ${name} and it is shared automatically.`));
 }
 
 function deviceStatus({ policy, route, active }) {
@@ -722,7 +752,7 @@ const slowedNotice = () => h("ul", { class: "list" }, h("li", {}, dot("wait"), h
   state.slowed.map(({ text }) => h("p", {}, text)),
   h("p", {}, `Your own relay server has no such limit, and the guide takes you through it step by step.${state.host ? "" : " Whoever shares the model chooses the relay, so send the guide to them."}`),
   h("div", { class: "row" }, button("Run your own relay", () => call("open_own_relay"), "main"),
-    button("Recommended services", () => call("open_partner", { id: null }))))));
+    button("Where to rent a server", () => call("open_partner", { id: null }))))));
 
 /// Kdo ještě chodí přes předchozí server.
 const movingNotice = (moving) => h("ul", { class: "list" }, h("li", {}, dot("wait"), h("div", { class: "grow notice" },
@@ -782,8 +812,11 @@ function relayFields(host) {
   const partner = h("p", { class: "muted small" });
   const showPartner = (id) => {
     const relay = offered.find((relay) => relay.id === id);
-    partner.replaceChildren(...(relay?.buy_url ? [button(`Get your own server from ${relay.provider}`, () => call("open_partner", { id }), "plain"), " Partner link, it supports Dropcord. "] : []),
-      button("Recommended services for your own relay", () => call("open_partner", { id: null }), "plain"));
+    if (!relay) return partner.replaceChildren("Do you not have one yet? A small server is enough. ",
+      button("Where to rent a server", () => call("open_partner", { id: null }), "plain"), " ",
+      button("How to set it up", () => call("open_own_relay"), "plain"));
+    partner.replaceChildren(...(relay.buy_url ? [button(`Get your own server from ${relay.provider}`, () => call("open_partner", { id }), "plain"), " Partner link, it supports Dropcord. "] : []),
+      button("Get your own relay server", () => call("open_partner", { id: null }), "plain"));
   };
   showPartner(chosen);
   const choose = ({ target }) => {
@@ -803,7 +836,7 @@ function relayFields(host) {
     h("ul", { class: "list servers", role: "radiogroup", "aria-label": "Relay server" },
       offered.map((relay, i) => row(relay.id,
         h("img", { class: "flag", src: `flags/${encodeURIComponent(relay.country)}.svg`, alt: relay.country, title: relay.country }),
-        about(relay.name, joined(`Provided by ${relay.provider}`, relay.promo_code && `promo code ${relay.promo_code}`)), servers[i].load)),
+        about(relay.name, joined(relay.city, relay.promo_code && `promo code ${relay.promo_code}`)), servers[i].load)),
       row("", h("span", { class: "flag" }), about("My own relay", "You enter its address"))),
     partner, ownFields,
   ];

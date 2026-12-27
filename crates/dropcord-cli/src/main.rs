@@ -87,6 +87,12 @@ enum Command {
     },
     /// Provider: resume paused sharing.
     Resume,
+    /// Provider: change the model you share. Everyone you invited gets the new one, their links
+    /// and limits stay. Without a name, show what the engine has.
+    Model {
+        /// Name of the model, exactly as the engine lists it. The engine loads it now.
+        name: Option<String>,
+    },
     /// Provider: list the offered relays you can use instead of your own.
     Relays,
     /// Client: connect to a provider. The first time with an invite link, then without it.
@@ -231,11 +237,11 @@ struct SetupArgs {
 // Oprávnění a limity zařízení. U limitů znamená 0 bez omezení.
 #[derive(Args)]
 struct PolicyArgs {
-    /// Shared model, exactly as the engine names it. Can be repeated. Defaults to auto, the
-    /// model you have loaded at the moment.
+    /// Allow the device to use only this model, exactly as the engine names it. Can be repeated.
+    /// Defaults to auto, whatever you share at the moment.
     #[arg(long = "model")]
     models: Vec<String>,
-    /// Share every model you have loaded, under their own names.
+    /// Allow whatever you share, also under its real name.
     #[arg(long, conflicts_with = "models")]
     all_models: bool,
     /// Requests per minute, 0 for no limit.
@@ -466,9 +472,28 @@ async fn run(cli: Cli) -> Result<Report> {
             out.line(paused.map_or("sharing resumed", paused_text));
             out.set("paused", paused);
         }
+        Command::Model { name } => {
+            let configured = || explain_setup(dropcord_core::Error::NotConfigured);
+            if let Some(name) = &name {
+                host.switch_model(name).await.map_err(explain_setup)?;
+            }
+            let settings = host.load()?.ok_or_else(configured)?;
+            print_models(&settings.engine().models().await?, settings.model.as_deref(), out);
+            if let Some(name) = &name {
+                let kept = |policy: &Policy| {
+                    !policy.models.allows(Models::AUTO) && !policy.models.allows(name)
+                };
+                for device in settings.devices.values().filter(|device| kept(&device.policy)) {
+                    out.warn(format!(
+                        "{} may only use other models, change it with: dropcord devices set",
+                        device.name
+                    ));
+                }
+            }
+        }
         Command::Relays => {
             for relay in offered_relays() {
-                out.line(format!("{}: {relay}", relay.id));
+                out.line(format!("{}: {relay}", relay.short()));
                 if let Some(code) = &relay.promo_code {
                     out.line(format!("  promo code from this partner: {code}"));
                 }
@@ -480,7 +505,7 @@ async fn run(cli: Cli) -> Result<Report> {
                 out.line("no relays are offered yet, use your own");
             }
             let relays = offered_relays().iter().map(|relay| {
-                json!({ "id": relay.id, "name": relay.name, "country": relay.country,
+                json!({ "id": relay.short(), "name": relay.name, "country": relay.country, "city": relay.city,
                     "provider": relay.provider, "address": relay.url,
                     "promo_code": relay.promo_code, "buy_url": relay.buy_url })
             });
@@ -607,7 +632,8 @@ async fn show_status(store: &HostStore, client: &ClientStore, out: &mut Report) 
         }
 
         let models = settings.engine().models().await;
-        let shared = shared_models(models.as_deref().unwrap_or_default());
+        let shared =
+            shared_models(models.as_deref().unwrap_or_default(), settings.model.as_deref());
         out.line(format!(
             "engine: {}, {}",
             settings.engine,
@@ -624,7 +650,10 @@ async fn show_status(store: &HostStore, client: &ClientStore, out: &mut Report) 
                 "start the engine, or give its address: dropcord setup --engine <ip:port>",
             ),
             Ok(models) if shared.is_empty() => match models.iter().any(|m| m.loaded.is_some()) {
-                true => problem("no model is loaded".to_owned(), "load a model in the engine"),
+                true => problem(
+                    "no model is loaded".to_owned(),
+                    "load a model in the engine, or run: dropcord model <name>",
+                ),
                 false => problem(
                     format!(
                         "the engine does not say which model is loaded, it knows: {}",
@@ -732,7 +761,9 @@ fn show_slowdowns(
 }
 
 fn slowdown_text(slowdown: &Slowdown) -> String {
-    format!("{slowdown} Your own relay server has no such limit: {OWN_RELAY}")
+    format!(
+        "{slowdown} Your own relay server has no such limit: {OWN_RELAY} Where to rent a server for it: {RELAY_HOSTING}"
+    )
 }
 
 fn show_update(update: Option<&Update>, out: &mut Report) {
@@ -869,8 +900,9 @@ fn model_names(models: &[EngineModel], loaded: Option<bool>) -> Vec<&str> {
     models.iter().filter(|m| m.loaded == loaded).map(|m| m.name.as_str()).collect()
 }
 
-fn shared_models(models: &[EngineModel]) -> Vec<&str> {
-    model_names(models, Some(true))
+/// Nejvýš jeden, v seznamu zůstává kvůli tvaru výpisu.
+fn shared_models<'a>(models: &'a [EngineModel], chosen: Option<&str>) -> Vec<&'a str> {
+    EngineModel::shared(models, chosen).map(|model| model.name.as_str()).into_iter().collect()
 }
 
 async fn setup(store: &HostStore, mut args: SetupArgs, out: &mut Report) -> Result<()> {
@@ -960,7 +992,7 @@ async fn setup(store: &HostStore, mut args: SetupArgs, out: &mut Report) -> Resu
     out.set("engine", settings.engine);
     out.set("parallel", settings.parallel);
     match settings.engine().models().await {
-        Ok(models) => print_models(&models, out),
+        Ok(models) => print_models(&models, settings.model.as_deref(), out),
         Err(err) => out.warn(err.to_string()),
     }
     if settings.owner_first && settings.engine().running().await.is_none() {
@@ -994,11 +1026,13 @@ async fn find_engine() -> Result<SocketAddr> {
     }
 }
 
-fn print_models(models: &[EngineModel], out: &mut Report) {
-    let shared = shared_models(models);
+fn print_models(models: &[EngineModel], chosen: Option<&str>, out: &mut Report) {
+    let shared = shared_models(models, chosen);
     let idle = model_names(models, Some(false));
+    let mut spare = model_names(models, Some(true));
+    spare.retain(|name| !shared.contains(name));
     out.set("shared_models", &shared);
-    out.set("other_models", [&idle[..], &model_names(models, None)].concat());
+    out.set("other_models", [&spare[..], &idle, &model_names(models, None)].concat());
     if !shared.is_empty() {
         out.line(format!("shared model: {}", shared.join(", ")));
     } else if models.iter().any(|model| model.loaded.is_some()) {
@@ -1010,6 +1044,12 @@ fn print_models(models: &[EngineModel], out: &mut Report) {
     }
     if !idle.is_empty() {
         out.line(format!("not loaded, so not shared: {}", idle.join(", ")));
+    }
+    if !spare.is_empty() {
+        out.line(format!("loaded, but not shared: {}", spare.join(", ")));
+    }
+    if !spare.is_empty() || !idle.is_empty() {
+        out.line("Share a different one: dropcord model <name>");
     }
 }
 

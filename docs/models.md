@@ -2,7 +2,9 @@
 
 ## The name auto
 
-By default a provider shares one model under one fixed name, `auto`. It means **the model that is loaded in the provider's engine right now**.
+One computer shares one model at a time, under one fixed name, `auto`. It means **the model that is loaded in the provider's engine right now**.
+
+Sharing one model is on purpose. It gets all the memory and power of the computer, several people can use it at the same time, and the engine keeps what it has already read of each conversation, so agents do not wait for it again. To share more models, share each from its own computer. Whoever uses them sees them side by side, each with [the name of its source](providers.md#names).
 
 | Where | What you see |
 |---|---|
@@ -16,21 +18,27 @@ You set up an app once. When the provider loads a different model, the name `aut
 
 ## When the provider changes the model
 
-1. The provider loads another model in their engine. In Dropcord they do nothing.
-2. The next request to `auto` goes to the new model. An answer in progress depends on the engine, Dropcord does not interrupt it.
+1. The provider clicks **Change model** in the Dropcord window, or runs `dropcord model <name>`. The engine loads the new model. Loading it in the engine itself works too.
+2. The next request to `auto` goes to the new model. Dropcord does not interrupt answers in progress. When the change starts in Dropcord, new requests wait until the model is loaded.
 3. The Dropcord window on the client shows the new name within about 5 seconds.
 4. OpenCode shows the new name, context length and image support within about 10 seconds, without a restart.
 5. Codex and Claude Code get the new context length the next time you start them, because they read their settings only once.
+
+This is the same for everyone who may use `auto`. Their links and limits stay, nobody has to be invited again.
+
+Changing the model from Dropcord works with Basalt, oMLX and llama.cpp that serves several models. With other engines, load the model in the engine.
+
+**If the old model comes back,** another program on the provider's computer asked the engine for it. Often it is a coding agent that has the old model as its default. Requests from invited devices never do this. Change the model in that program too.
 
 A conversation can continue with the new model, because apps send the whole conversation with every request. If it is longer than the context of the new model, the engine refuses it. Start a new conversation or let the agent shorten the old one.
 
 ## When no model is loaded
 
-Requests get the error [`model_not_loaded`](errors.md#errors-in-your-app). Dropcord never loads, unloads or switches a model, so nobody can change what runs on the provider's computer. OpenCode keeps the last name it knew.
+Requests get the error [`model_not_loaded`](errors.md#errors-in-your-app). Only the provider can load or change the model. A request from an invited device never does. OpenCode keeps the last name it knew.
 
 ## Exact names
 
-A provider can also share models under their exact names. This is done on the command line:
+A provider can also share the model under its exact name. This is done on the command line:
 
 ```
 dropcord devices set "Anna's laptop" --model auto --model flash-next
@@ -38,10 +46,10 @@ dropcord devices set "Anna's laptop" --all-models
 ```
 
 - The device then sees `flash-next` next to `auto`, in OpenCode as `dropcord/flash-next`.
-- An exact name works only while that model is loaded. Otherwise the request gets an error, it is never answered by a different model.
+- An exact name works only while that model is shared. Otherwise the request gets an error, it is never answered by a different model.
 - `--model` replaces the whole list. To keep `auto`, name it too.
 - If the engine names a model by the path to its file, devices see and use only the last part, for example `model.gguf`. On your side, use the full name as the engine reports it.
-- `--all-models` covers every model loaded now or later, including `auto`.
+- `--all-models` allows whatever is shared now or later, as `auto` and under its exact name.
 
 Use an exact name when the answer must come from that model. Otherwise use `auto`.
 
@@ -56,7 +64,7 @@ Use an exact name when the answer must come from that model. Otherwise use `auto
 
 You choose the model in the window or with `dropcord setup --model <name>`. Until you do, nothing is shared. An engine that reports the state of its models takes precedence over your choice.
 
-If **several models are loaded**, `auto` is the one you chose, otherwise the first one in the engine's list.
+If **several models are loaded**, only the one you chose is shared, otherwise the first one in the engine's list.
 
 ## Is it really that model?
 

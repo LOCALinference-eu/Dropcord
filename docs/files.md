@@ -57,7 +57,7 @@ An old computer can use a model from a faster one, it needs no graphics card. To
 All files are on the [download page](https://dropcord.localinference.eu/download/). The programs are not signed by a company that Windows and macOS know, so both ask before the first start. Download Dropcord only from our website or from our GitHub.
 
 - **Windows:** you may have to confirm the file twice. First the browser can hold the download: in the list of downloads, Edge offers **Keep** under the three dots and Chrome **Download suspicious file**, and Edge may ask once more. Then run the installer. If you see **Windows protected your PC**, click **More info**, then **Run anyway**. If the browser does not let you keep the file at all, [download it in a terminal](https://dropcord.localinference.eu/download/#terminal).
-- **Mac:** open the downloaded file and drag Dropcord to Applications. Open it there. When macOS says that it could not verify it, click **Done**. Then go to **System Settings**, **Privacy & Security**, scroll down, click **Open Anyway** and confirm with your password. macOS asks again after each new version you download.
+- **Mac:** open the downloaded file and drag Dropcord to Applications. Open it there. The first time, macOS refuses and you have to [allow it](#the-first-start-on-a-mac).
 - **Ubuntu and Debian:** `sudo apt install ./dropcord_*.deb`.
 - **Fedora:** `sudo dnf install ./dropcord-*.rpm`. **openSUSE:** `sudo zypper install --allow-unsigned-rpm ./dropcord-*.rpm`.
 - **Other Linux, servers, containers and sandboxes:** the `dropcord` command without a window. It is one file that needs no other packages.
@@ -69,6 +69,51 @@ curl -fsSL https://github.com/LOCALinference-eu/Dropcord/releases/latest/downloa
 ```
 
 If Windows says that **Smart App Control** blocked the program, there is no button to allow it. Use another computer, or ask your administrator. Turning this protection off lowers the security of the whole computer.
+
+### The first start on a Mac
+
+macOS refuses to open Dropcord, because it cannot check who made it. Close the message with **Done**, not with **Move to Trash**, and allow the app:
+
+| System | Where |
+|---|---|
+| macOS 13 and newer | Apple menu, **System Settings**, **Privacy & Security**, scroll down to **Security**, **Open Anyway** |
+| macOS 11 and 12 | Apple menu, **System Preferences**, **Security & Privacy**, the tab **General**, **Open Anyway** |
+
+- **If macOS asks once more,** confirm it. Newer versions also want your password.
+- **The button is there only after you have tried to open the app,** for about an hour. If you do not see it, open Dropcord again.
+- **On a Mac in another language** the names are translated, see the table below.
+- macOS asks again after each new version you download yourself.
+
+The same in other languages, for macOS 13 and newer:
+
+| Language | Where in the Apple menu | Button |
+|---|---|---|
+| Chinese, simplified | 系统设置, 隐私与安全 | **仍要打开** |
+| Chinese, traditional | 系統設定, 隱私權與安全性 | **強制打開** |
+| Czech | Nastavení systému, Soukromí a zabezpečení | **Přesto otevřít** |
+| Danish | Systemindstillinger, Anonymitet & sikkerhed | **Åbn alligevel** |
+| Dutch | Systeeminstellingen, Privacy en beveiliging | **Open toch** |
+| Finnish | Järjestelmäasetukset, Tietosuoja ja suojaus | **Avaa kuitenkin** |
+| French | Réglages Système, Confidentialité et sécurité | **Ouvrir quand même** |
+| German | Systemeinstellungen, Datenschutz & Sicherheit | **Dennoch öffnen** |
+| Greek | Ρυθμίσεις συστήματος, Απόρρητο και ασφάλεια | **Άνοιγμα οπωσδήποτε** |
+| Hungarian | Rendszerbeállítások, Adatvédelem és biztonság | **Megnyitás mindenképp** |
+| Italian | Impostazioni di Sistema, Privacy e Sicurezza | **Apri comunque** |
+| Japanese | システム設定, プライバシーとセキュリティ | **このまま開く** |
+| Korean | 시스템 설정, 개인정보 보호 및 보안 | **그래도 열기** |
+| Norwegian | Systeminnstillinger, Personvern og sikkerhet | **Åpne likevel** |
+| Polish | Ustawienia systemowe, Prywatność i ochrona | **Otwórz mimo to** |
+| Portuguese, Brazil | Ajustes do Sistema, Privacidade e Segurança | **Abrir Mesmo Assim** |
+| Portuguese, Portugal | Definições do Sistema, Privacidade e Segurança | **Abrir** |
+| Romanian | Configurări sistem, Intimitate și securitate | **Deschideți oricum** |
+| Russian | Системные настройки, Конфиденциальность и безопасность | **Все равно открыть** |
+| Slovak | Systémové nastavenia, Súkromie a bezpečnosť | **Otvoriť aj tak** |
+| Spanish | Ajustes del Sistema, Privacidad y seguridad | **Abrir igualmente** |
+| Swedish | Systeminställningar, Integritet och säkerhet | **Öppna ändå** |
+| Turkish | Sistem Ayarları, Gizlilik ve Güvenlik | **Yine de Aç** |
+| Ukrainian | Системні параметри, Приватність і безпека | **Все одно відкрити** |
+
+All names come from [the guide of Apple](https://support.apple.com/guide/mac-help/open-a-mac-app-from-an-unknown-developer-mh40616/mac), where you can also choose your language.
 
 ## Updating
 

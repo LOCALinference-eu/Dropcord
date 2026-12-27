@@ -69,11 +69,11 @@ Think of it as an extension cord for local AI. One computer runs the model, the 
 On the computer or server that runs the model:
 
 ```
-dropcord setup --relay test
+dropcord setup --relay netcup
 dropcord serve
 ```
 
-`test` is the public relay we run, `dropcord relays` lists all of them. While `serve` is running, create a link in another terminal:
+`netcup` is a free relay in Germany and `vps-cz` one in Czechia, `dropcord relays` lists all of them. While `serve` is running, create a link in another terminal:
 
 ```
 dropcord pair "Anna" --valid-for 7d --tokens-per-day 5000000
@@ -101,7 +101,7 @@ In the window it is one click on **Connect**. OpenChamber is built on OpenCode, 
 
 ## Any app with an OpenAI-compatible API
 
-Editors, chat apps and scripts that accept a custom OpenAI-compatible provider need these values:
+Editors, chat apps, [ONLYOFFICE](https://dropcord.localinference.eu/onlyoffice-local-ai/), [n8n](https://dropcord.localinference.eu/n8n-local-llm/) and scripts that accept a custom OpenAI-compatible provider need these values:
 
 | Setting | Value |
 |---|---|
@@ -168,7 +168,7 @@ Tailscale is the better choice if you also need files or remote desktop, a tunne
 
 ## Run your own relay
 
-The relay we run is free, with fair use limits. If you would rather depend on nobody, run your own on a small VPS:
+The relays in the app are free, with fair use limits. We look after them ourselves. If you would rather depend on nobody, run your own on a [small VPS](https://dropcord.localinference.eu/relay-hosting/):
 
 - [Private relay with a token](https://dropcord.localinference.eu/self-hosted-relay/) for you or your company, with files in [relay](relay/README.md)
 - [Relay open to everyone](https://dropcord.localinference.eu/open-relay/), with limits against abuse, including the domain and HTTPS

@@ -52,6 +52,7 @@ fn main() {
             commands::computer_name,
             commands::save_host,
             commands::choose_model,
+            commands::switch_model,
             commands::share_on_battery,
             commands::owner_first,
             commands::engine_reports_activity,

@@ -196,6 +196,50 @@ async fn web_pages_cannot_use_the_local_port() {
 }
 
 #[tokio::test]
+async fn onlyoffice_is_the_only_page_let_in() {
+    let setup = Setup::new(everything()).await;
+    let (addr, body) = (setup.addr(), br#"{"model":"maly","messages":[]}"#);
+    let post = "POST /v1/chat/completions HTTP/1.1";
+    let ask = "OPTIONS /v1/chat/completions HTTP/1.1";
+    let json = "content-type: application/json\r\nsec-fetch-site: cross-site";
+    let allowed = "access-control-allow-origin: onlyoffice://plugin\r\n";
+
+    let head = format!("{ask}\r\nhost: {addr}\r\norigin: onlyoffice://plugin");
+    let permission = raw(addr, &head, b"").await;
+    assert_eq!(permission.status, 204);
+    assert!(permission.text.contains(allowed), "{}", permission.text);
+    assert!(permission.text.contains("access-control-allow-headers: Authorization, Content-Type"));
+    let head = format!("{post}\r\nhost: {addr}\r\n{json}\r\norigin: onlyoffice://plugin");
+    let answer = raw(addr, &head, body).await;
+    assert!(answer.status == 200 && answer.text.contains(allowed), "{}", answer.text);
+    // Aby OnlyOffice mohlo ukázat i důvod odmítnutí.
+    let refused = raw(addr, &head, b"{").await;
+    assert!(refused.status == 400 && refused.text.contains(allowed), "{}", refused.text);
+
+    let count = setup.engine.count();
+    for origin in [
+        "https://zla.example",
+        "null",
+        "onlyoffice://plugin.zla.example",
+        "onlyoffice://plugin/",
+        "http://127.0.0.1",
+    ] {
+        for line in [ask, post] {
+            let head = format!("{line}\r\nhost: {addr}\r\n{json}\r\norigin: {origin}");
+            let answer = raw(addr, &head, body).await;
+            assert_eq!(answer.status, 403, "{origin}");
+            assert!(!answer.text.contains("access-control"), "{}", answer.text);
+        }
+    }
+    // Podvržené DNS neprojde ani s tímto původem.
+    for line in [ask, post] {
+        let head = format!("{line}\r\nhost: zla.example\r\n{json}\r\norigin: onlyoffice://plugin");
+        assert_eq!(raw(addr, &head, body).await.status, 403);
+    }
+    assert_eq!(setup.engine.count(), count);
+}
+
+#[tokio::test]
 async fn headers_do_not_leak_in_either_direction() {
     let setup = Setup::with_engine(everything(), |mut engine| {
         engine.api_key = Some("klic-enginu".into());

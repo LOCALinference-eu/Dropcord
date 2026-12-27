@@ -291,6 +291,10 @@ impl Shared {
         self.gateway.choose_model(model);
     }
 
+    pub(crate) fn set_switching(&self, switching: bool) {
+        self.gateway.set_switching(switching);
+    }
+
     pub(crate) fn set_owner_first(&self, owner_first: bool) {
         self.gateway.set_owner_first(owner_first);
     }

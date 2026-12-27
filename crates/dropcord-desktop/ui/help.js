@@ -29,8 +29,9 @@ export const HELP = {
     ["When this computer sleeps or is off", "Others cannot use the model until it is back on."],
   ]],
   model: ["Model you are sharing", [
-    ["How it works", "The model your engine has loaded right now is shared. Dropcord never loads or switches models, so nobody can change what runs on your computer."],
-    ["When you switch models", "Everyone gets the new one automatically. Nothing needs to be set up again."],
+    ["How it works", "One model is shared, the one your engine has loaded right now. Nobody you invited can load or switch models, only you can."],
+    ["Changing the model", "Click Change model, or switch it in your engine. Everyone gets the new one automatically and nothing needs to be set up again."],
+    ["When it changes back", "Another program on this computer asked the engine for the old model, often a coding agent that has it set as its default. Dropcord then shares what is loaded."],
     ["When no model is loaded", "Requests get an error until you load one."],
     ["Context", "How much text the model can work with at once, in tokens. 100K tokens is roughly a 300-page book."],
   ]],
@@ -62,7 +63,7 @@ export const HELP = {
 
   // Nastavení sdílení
   engine: ["Your model", [
-    ["What an engine is", "The program that runs the model on this computer, for example Basalt, Halogen or oMLX. Dropcord does not run models itself."],
+    ["What an engine is", "The program that runs the model on this computer, for example Basalt, Gufo or oMLX. Dropcord does not run models itself."],
     ["How it is found", "Dropcord looks for a running engine on this computer. If yours is not found, enter the address shown in the engine."],
     ["What happens", "The model it has loaded is shared. Nothing in the engine changes."],
   ]],
@@ -73,7 +74,7 @@ export const HELP = {
   relay: ["Relay server", [
     ["Why it is needed", "Home computers usually cannot be reached from the internet. The relay is a small server that helps your devices find each other."],
     ["How it works", "Devices then connect directly if they can. If not, the relay passes the encrypted data along. It sees who connects, when and how much, but not the content."],
-    ["Which one to choose", "The one closest to where the model is used, so look at the flag and the milliseconds. Servers from the list are free and need no sign-up. After a lot of data in one day they only slow down, and you see it here. Your company or a friend may run their own, or you can run the free iroh-relay program yourself."],
+    ["Which one to choose", "The one closest to where the model is used, so look at the flag and the milliseconds. Servers from the list are free, need no sign-up and are looked after by the authors of Dropcord. After a lot of data in one day they only slow down, and you see it here. Your company or a friend may run their own, or you can run the free iroh-relay program yourself."],
     ["Load and distance", "The bar shows how much of its own capacity the server uses right now, so you can compare servers of any size. The milliseconds are the way from this computer to the server and back. It matters only for devices that cannot connect directly."],
     ["When you change it", "Devices you already invited learn the new server by themselves the next time they connect. Until then the old one has to keep running."],
   ]],

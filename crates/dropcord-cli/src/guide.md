@@ -102,7 +102,7 @@ It connects, waits for the model, runs the command with `OPENAI_BASE_URL` and `O
 
 - Nothing is saved in the sandbox. The same link works again in the next fresh sandbox, until the owner removes the device. Treat it like a password.
 - One link serves one sandbox at a time. For sandboxes that run together, create a link for each.
-- The network has to allow HTTPS to the relay server, for the server Test it is `dc00.localinference.eu`, port 443. Nothing else is needed. `HTTPS_PROXY`, `NO_PROXY` and `SSL_CERT_FILE` are respected.
+- The network has to allow HTTPS to the relay server, for the server Netcup.com it is `dc00.localinference.eu`, for VPS.cz `dc01.localinference.eu`, port 443. Nothing else is needed. `HTTPS_PROXY`, `NO_PROXY` and `SSL_CERT_FILE` are respected.
 - If the agent runs outside `dropcord sandbox` and the environment has `HTTP_PROXY`, add `127.0.0.1` to `NO_PROXY`.
 - Set a daily token limit for the device, because nobody watches an agent in a sandbox.
 
@@ -110,6 +110,7 @@ It connects, waits for the model, runs the command with `OPENAI_BASE_URL` and `O
 
 - `dropcord devices --json`: who has access, whether they are connected, their limits and today's use.
 - `dropcord devices set <name> --tokens-per-day 5000000`: change limits, 0 means no limit. Applies within a second. `--ends <30d, 2027-01-31 or never>` changes when the access ends, also after it has ended. The device needs no new link.
+- `dropcord model --json`: the shared model in `shared_models` and the others the engine has in `other_models`. `dropcord model <name> --json` lets the engine load another one and shares it with everyone instead, their links stay. It can take minutes and it also replaces the model the owner works with, so ask first. One computer shares one model.
 - `dropcord devices pause|resume|remove <name>`: one device.
 - `dropcord pause --minutes 60`, `dropcord pause`, `dropcord resume`: everyone.
 - `dropcord setup --share-hours 18:00-08:00 --share-days mon,tue --json`: share only at these times, by the clock of this computer. A range over midnight belongs to the day it starts. An empty value (`""`) removes the restriction. Outside these times `ready` is false.

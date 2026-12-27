@@ -54,7 +54,8 @@ pub(crate) const IDLE_TIMEOUT: Duration = Duration::from_secs(75);
 const ENGINE_CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 const LIST_TIMEOUT: Duration = Duration::from_secs(10);
 const FIND_TIMEOUT: Duration = Duration::from_secs(3);
-/// Výchozí porty: Basalt a llama.cpp, vLLM a hipEngine, Halogen, LM Studio, Ollama.
+/// Výchozí porty: Basalt, Gufo a llama.cpp, vLLM a hipEngine, Halogen, LM Studio, Ollama.
+/// Halogen se hledá dál, ale v textech pro uživatele ho nahradilo Gufo.
 const USUAL_PORTS: [u16; 5] = [8080, 8000, 8731, 1234, 11434];
 const QUEUE_TIMEOUT: Duration = Duration::from_secs(300);
 /// Jak často se engine ptáme, zda už poskytovatel model nepoužívá.
@@ -99,6 +100,8 @@ pub(crate) struct Gateway {
     lists: Semaphore,
     /// Dokud model používá poskytovatel sám, ostatní počkají.
     owner_first: AtomicBool,
+    /// Poskytovatel právě mění model, viz [`crate::Switching`].
+    switching: AtomicBool,
     /// Kolik požadavků zařízení právě počítá engine.
     sent: Arc<AtomicUsize>,
     pub(crate) limiter: Arc<Limiter>,
@@ -115,6 +118,7 @@ impl Gateway {
             slots,
             lists,
             owner_first: AtomicBool::default(),
+            switching: AtomicBool::default(),
             sent: Arc::default(),
             limiter: Arc::new(limiter),
         }
@@ -126,6 +130,16 @@ impl Gateway {
 
     pub(crate) fn set_owner_first(&self, owner_first: bool) {
         self.owner_first.store(owner_first, Ordering::Relaxed);
+    }
+
+    pub(crate) fn set_switching(&self, switching: bool) {
+        self.switching.store(switching, Ordering::Relaxed);
+    }
+
+    async fn wait_for_switch(&self) {
+        while self.switching.load(Ordering::Relaxed) {
+            sleep(ACTIVITY_INTERVAL).await;
+        }
     }
 
     /// Počká, dokud engine počítá něco, co nepřišlo od zařízení. Když engine nehlásí, co dělá,
@@ -237,7 +251,11 @@ impl Gateway {
             Ok(Ok(slot)) => slot,
             _ => return Err(busy()),
         };
-        timeout_at(deadline, self.wait_for_owner()).await.map_err(|_| busy())?;
+        let waits = async {
+            self.wait_for_owner().await;
+            self.wait_for_switch().await;
+        };
+        timeout_at(deadline, waits).await.map_err(|_| busy())?;
         // Poskytovatel mohl mezitím sdílení pozastavit nebo zařízení odebrat.
         self.limiter.policy(device)?;
         // Ověřuje se až po čekání ve frontě: požadavek na model, který poskytovatel mezitím
@@ -381,7 +399,7 @@ impl Engine {
         Some(busy?.into_iter().filter(|busy| *busy).count())
     }
 
-    async fn list(&self) -> Result<Vec<Value>, Refusal> {
+    pub(crate) async fn list(&self) -> Result<Vec<Value>, Refusal> {
         let models = match self.read("/v1/models").await?["data"].take() {
             Value::Array(models) => models,
             _ => return Err(Refusal::engine()),
@@ -409,7 +427,7 @@ impl Engine {
         serde_json::from_slice(&body).map_err(|_| Refusal::engine())
     }
 
-    async fn send(
+    pub(crate) async fn send(
         &self,
         method: Method,
         path: &str,
@@ -526,7 +544,7 @@ impl<S: AsyncWrite + Unpin> AsyncWrite for Impatient<S> {
     }
 }
 
-async fn collect(response: Response<Incoming>) -> Result<Bytes, Refusal> {
+pub(crate) async fn collect(response: Response<Incoming>) -> Result<Bytes, Refusal> {
     let body = Limited::new(response.into_body(), MAX_ANSWER).collect().await;
     Ok(body.map_err(|_| Refusal::engine())?.to_bytes())
 }

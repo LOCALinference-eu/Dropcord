@@ -13,13 +13,19 @@ use crate::{Error, Result, pairing::check_name};
 #[serde(deny_unknown_fields)]
 pub struct OfferedRelay {
     /// Trvalé označení. Zůstává stejné, i když se server přestěhuje na jinou adresu.
+    /// Nesou ho i odkazy a uložená nastavení, takže se nemění ani s názvem.
     pub id: String,
+    /// Označení, které uživatel píše a vidí, když se od trvalého liší.
+    #[serde(default)]
+    pub short: Option<String>,
     pub name: String,
     pub url: RelayUrl,
-    /// Kdo server provozuje, a vidí tedy IP adresy a objem dat.
+    /// Kdo server dal. Nastavujeme a spravujeme ho vždy my, takže se u serveru neukazuje.
     pub provider: String,
     /// Země, kde server stojí, anglicky. Podle ní se vybírá ten nejblíž.
     pub country: String,
+    /// Město, kde server stojí, anglicky.
+    pub city: String,
     #[serde(default)]
     pub promo_code: Option<String>,
     /// Kde si u poskytovatele pořídit vlastní server. Vždy se ukazuje jako odkaz partnera.
@@ -28,6 +34,13 @@ pub struct OfferedRelay {
     /// Adresa a port, kde server hlásí své vytížení.
     #[serde(default)]
     pub status: Option<String>,
+}
+
+impl OfferedRelay {
+    /// Označení pro příkazy.
+    pub fn short(&self) -> &str {
+        self.short.as_deref().unwrap_or(&self.id)
+    }
 }
 
 /// Doporučené služby pro vlastní relay a jejich promo kódy. Jsou na webu, aby byl nový kód
@@ -66,7 +79,7 @@ impl Relay {
     }
 
     fn find(offer: &[OfferedRelay], server: &str) -> Result<Self> {
-        let by_id = offer.iter().find(|relay| relay.id == server);
+        let by_id = offer.iter().find(|relay| relay.id == server || relay.short() == server);
         let url = match by_id {
             Some(relay) => relay.url.clone(),
             None => server.parse().map_err(|_| Error::UnknownRelay(server.to_owned()))?,
@@ -175,7 +188,7 @@ impl Relay {
         self.offered()?.status.clone()
     }
 
-    /// Název do vět, například „the relay server Test“.
+    /// Název do vět, například „the relay server Netcup.com“.
     pub(crate) fn short_name(&self) -> String {
         match (self.offered(), &self.name) {
             (Some(relay), _) => relay.name.clone(),
@@ -211,7 +224,7 @@ impl fmt::Debug for Relay {
 /// Bez promo kódu: popis vidí i klient, který si server nevybíral.
 impl fmt::Display for OfferedRelay {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}, {}, provided by {}", self.name, self.country, self.provider)
+        write!(f, "{}, {}, {}", self.name, self.city, self.country)
     }
 }
 
@@ -243,10 +256,12 @@ mod tests {
     fn offer(url: &str) -> Vec<OfferedRelay> {
         vec![OfferedRelay {
             id: "test".into(),
+            short: Some("novy".into()),
             name: "Test".into(),
             url: url.parse().unwrap(),
             provider: "Hosting".into(),
             country: "Germany".into(),
+            city: "Nuremberg".into(),
             promo_code: Some("SLEVA10".into()),
             buy_url: None,
             status: None,
@@ -259,12 +274,18 @@ mod tests {
         for relay in relays {
             check_transport(&relay.url).unwrap();
             assert_eq!(relay.url.scheme(), "https");
-            let texts = [&relay.id, &relay.name, &relay.provider];
+            let texts = [&relay.id, &relay.name, &relay.provider, &relay.city];
+            check_name(relay.short()).unwrap();
             texts.into_iter().chain(&relay.promo_code).for_each(|text| check_name(text).unwrap());
             if let Some(link) = &relay.buy_url {
                 assert!(link.starts_with("https://") && link.parse::<RelayUrl>().is_ok(), "{link}");
             }
-            let same = |other: &&OfferedRelay| other.id == relay.id || other.url == relay.url;
+            let same = |other: &&OfferedRelay| {
+                other.url == relay.url
+                    || [&*other.id, other.short()]
+                        .iter()
+                        .any(|id| [&*relay.id, relay.short()].contains(id))
+            };
             assert_eq!(relays.iter().filter(same).count(), 1, "{} není jedinečný", relay.id);
         }
     }
@@ -272,9 +293,11 @@ mod tests {
     #[test]
     fn offered_server_is_found_by_id_and_address() {
         let offer = offer("https://test.example.org");
-        for server in ["test", "https://test.example.org"] {
+        for server in ["test", "novy", "https://test.example.org"] {
             let relay = Relay::find(&offer, server).unwrap();
-            assert_eq!(relay.describe(&offer), "Test, Germany, provided by Hosting");
+            // Starší verze znají jen trvalé označení, proto ho dál nese odkaz.
+            assert_eq!(relay.id.as_deref(), Some("test"));
+            assert_eq!(relay.describe(&offer), "Test, Nuremberg, Germany");
         }
         assert!(matches!(Relay::find(&offer, "neznamy"), Err(Error::UnknownRelay(_))));
     }
