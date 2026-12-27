@@ -124,7 +124,7 @@ Dropcord does not run models itself. It finds the inference engine you already u
 | Engine | Typical hardware | State |
 |---|---|---|
 | [Basalt](https://dropcord.localinference.eu/basalt-remote-access/) | NVIDIA | tested |
-| Halogen | AMD Strix Halo | detected, not tested yet |
+| [Gufo](https://github.com/gufo-org/gufo) | AMD Ryzen AI, such as Strix Halo | detected, not tested yet |
 | oMLX | Mac with Apple silicon | detected, not tested yet |
 | llama.cpp, vLLM, LM Studio, Ollama | various | detected, not tested yet |
 | another server with an OpenAI-compatible API | | enter its address, not tested yet |
