@@ -1,5 +1,9 @@
 # What is new in Dropcord
 
+## 0.2.6 (2026-12-28)
+
+- **A free relay server in the USA.** It is called CentrixNodes.net and it is in Buffalo, New York. If the model is used in America, choose it in Settings. From Europe the servers in Prague and Nuremberg are much closer. Devices you already invited learn about the change by themselves.
+
 ## 0.2.5 (2026-12-27)
 
 - **Change the model you share.** Click Change model in the window and choose another one. Your engine loads it, everyone you invited gets it automatically, and nobody needs a new link. Requests that come in the meantime wait. It works with Basalt, oMLX and llama.cpp, on the command line it is dropcord model.

@@ -21,5 +21,16 @@
     "promo_code": null,
     "buy_url": null,
     "status": "dc01.localinference.eu:8080"
+  },
+  {
+    "id": "centrixnodes",
+    "name": "CentrixNodes.net",
+    "url": "https://dc02.localinference.eu",
+    "provider": "CentrixNodes.net",
+    "country": "USA",
+    "city": "Buffalo",
+    "promo_code": null,
+    "buy_url": null,
+    "status": "dc02.localinference.eu:8080"
   }
 ]

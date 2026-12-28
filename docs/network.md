@@ -8,7 +8,7 @@
 | Provider and client | out | UDP | only for direct connections, which are usually faster |
 | Whoever runs a relay | in | TCP 80 and 443, UDP 7842 | on the relay server only |
 
-Nothing has to be opened on your router, neither for the provider nor for the client. The address of the relay is shown in Settings and in the invite dialog. The free servers are [Netcup.com](https://www.netcup.com/en/server/vps-lite?ref=502765) in Germany, `dc00.localinference.eu`, and [VPS.cz](https://vps.cz/) in Czechia, `dc01.localinference.eu`. We look after both. VPS.cz gave us the second one.
+Nothing has to be opened on your router, neither for the provider nor for the client. The address of the relay is shown in Settings and in the invite dialog. The free servers are [Netcup.com](https://www.netcup.com/en/server/vps-lite?ref=502765) in Germany, `dc00.localinference.eu`, [VPS.cz](https://vps.cz/) in Czechia, `dc01.localinference.eu`, and [CentrixNodes.net](https://billing.centrixnodes.net/aff.php?aff=164&gid=43) in the USA, `dc02.localinference.eu`. We look after all of them.
 
 Local addresses never leave the computer: the engine keeps its own port and apps on the client use `127.0.0.1:11435` and higher.
 

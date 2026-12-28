@@ -73,7 +73,7 @@ dropcord setup --relay netcup
 dropcord serve
 ```
 
-`netcup` is a free relay in Germany and `vps-cz` one in Czechia, `dropcord relays` lists all of them. While `serve` is running, create a link in another terminal:
+`netcup` is a free relay in Germany, `vps-cz` one in Czechia and `centrixnodes` one in the USA. `dropcord relays` lists all of them. While `serve` is running, create a link in another terminal:
 
 ```
 dropcord pair "Anna" --valid-for 7d --tokens-per-day 5000000
