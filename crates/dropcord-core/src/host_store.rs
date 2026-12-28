@@ -221,6 +221,16 @@ impl HostSettings {
         self.tidy_old_relays();
     }
 
+    /// Změní engine. Klíč dosavadního enginu se novému neposílá a ručně vybraný model u něj být
+    /// nemusí.
+    pub fn change_engine(&mut self, engine: SocketAddr) {
+        if engine != self.engine {
+            self.engine = engine;
+            self.engine_key = None;
+            self.model = None;
+        }
+    }
+
     /// Na koho se ještě čeká na předchozích relayích.
     pub fn moving(&self) -> Vec<Moving> {
         let mut settings = self.clone();
@@ -714,6 +724,19 @@ mod tests {
         assert_eq!(shown(), (vec![], vec![]));
         store.update(|_| Ok(())).unwrap();
         assert!(store.load().unwrap().unwrap().invites.is_empty());
+    }
+
+    #[test]
+    fn key_of_the_previous_engine_is_forgotten() {
+        let (_dir, store) = store();
+        let mut settings = store.load().unwrap().unwrap();
+        let engine = settings.engine;
+        settings.engine_key = Some("tajný".to_owned());
+        settings.model = Some("model".to_owned());
+        settings.change_engine(engine);
+        assert!(settings.engine_key.is_some() && settings.model.is_some());
+        settings.change_engine("127.0.0.1:2".parse().unwrap());
+        assert_eq!((settings.engine_key, settings.model), (None, None));
     }
 
     #[test]

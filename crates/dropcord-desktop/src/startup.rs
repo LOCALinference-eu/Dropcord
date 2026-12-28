@@ -4,7 +4,7 @@
 //! bez něj by po restartu přestal model fungovat a nikdo by nevěděl proč. Jen jednou: kdo ho
 //! vypne, tomu už se samo nezapne. Instalacím, které vznikly dřív, se nic nemění.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use dropcord_core::{ClientStore, HostStore};
 use tauri::{AppHandle, Manager};
@@ -12,7 +12,8 @@ use tauri_plugin_autostart::ManagerExt;
 
 use crate::{DataDir, OWN_DATA_DIR};
 
-/// Prázdný soubor ve složce s nastavením: o spouštění už je rozhodnuto.
+/// Soubor ve složce s nastavením: o spouštění už je rozhodnuto. Je v něm program, který se po
+/// přihlášení spouští, do verze 0.2.6 byl prázdný.
 const DECIDED: &str = "autostart-decided";
 
 pub fn is_enabled(app: &AppHandle) -> bool {
@@ -32,13 +33,22 @@ pub fn is_first_use(host: &HostStore, clients: &ClientStore) -> bool {
     matches!(host.load(), Ok(None)) && clients.hosts().is_ok_and(|hosts| hosts.is_empty())
 }
 
+/// Zavolá se při každém startu. Kdo aplikaci přesunul nebo nejdřív používal rozbalenou ze ZIP
+/// a pak ji nainstaloval, tomu by se po přihlášení dál spouštěla ta původní.
+pub fn follow_program(app: &AppHandle) {
+    let Some(exe) = lasting_program() else { return };
+    let moved = is_other_program(&app.state::<DataDir>().0, &exe);
+    if moved
+        && is_enabled(app)
+        && let Err(err) = set(app, true)
+    {
+        eprintln!("cannot update what starts after signing in: {err}");
+    }
+}
+
 /// Zavolá se po prvním nastavení. Neúspěch nevadí, v nastavení je vidět, že je vypnuto.
 pub fn turn_on_once(app: &AppHandle) {
-    let dir = &app.state::<DataDir>().0;
-    // S vlastní složkou by se po přihlášení spustila aplikace s jiným nastavením.
-    let own_folder = std::env::var_os(OWN_DATA_DIR).is_some();
-    let stays = std::env::current_exe().is_ok_and(|exe| is_lasting(&exe));
-    if own_folder || !stays || dir.join(DECIDED).exists() {
+    if lasting_program().is_none() || app.state::<DataDir>().0.join(DECIDED).exists() {
         return;
     }
     if let Err(err) = set(app, true) {
@@ -46,8 +56,21 @@ pub fn turn_on_once(app: &AppHandle) {
     }
 }
 
+/// Tento program, pokud se smí spouštět po přihlášení. S vlastní složkou by se spustil s jiným
+/// nastavením.
+fn lasting_program() -> Option<PathBuf> {
+    let own_folder = std::env::var_os(OWN_DATA_DIR).is_some();
+    std::env::current_exe().ok().filter(|exe| !own_folder && is_lasting(exe))
+}
+
+fn is_other_program(dir: &Path, exe: &Path) -> bool {
+    std::fs::read(dir.join(DECIDED)).ok().as_deref() != Some(exe.as_os_str().as_encoded_bytes())
+}
+
 fn decide(dir: &Path) {
-    let saved = std::fs::create_dir_all(dir).and_then(|()| std::fs::write(dir.join(DECIDED), ""));
+    let exe = std::env::current_exe().unwrap_or_default();
+    let saved = std::fs::create_dir_all(dir)
+        .and_then(|()| std::fs::write(dir.join(DECIDED), exe.as_os_str().as_encoded_bytes()));
     if let Err(err) = saved {
         eprintln!("cannot remember the choice: {err}");
     }
@@ -103,7 +126,14 @@ mod tests {
     fn the_choice_is_remembered() {
         let dir = tempfile::tempdir().unwrap();
         let data = dir.path().join("data");
+        let exe = std::env::current_exe().unwrap();
+        assert!(is_other_program(&data, &exe));
         decide(&data);
         assert!(data.join(DECIDED).exists());
+        assert!(!is_other_program(&data, &exe));
+        assert!(is_other_program(&data, Path::new("/opt/dropcord-desktop")));
+        // Takový soubor zůstal po starší verzi.
+        std::fs::write(data.join(DECIDED), "").unwrap();
+        assert!(is_other_program(&data, &exe));
     }
 }

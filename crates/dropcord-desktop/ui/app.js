@@ -254,6 +254,10 @@ function loadView(id) {
   ];
 }
 
+/// Servery od nejbližšího, neznámé na konci. Stejně řadí i `dropcord relays`.
+const byDistance = (relays) => [...relays].sort((a, b) => (loads[a.id]?.ping ?? Infinity) - (loads[b.id]?.ping ?? Infinity) || 0);
+const measured = (relays) => relays.every(({ id }) => loads[id] !== undefined);
+
 /// Kolikrát po sobě server neodpověděl.
 const missed = {};
 const MISSED = 4;
@@ -799,10 +803,11 @@ function homePage() {
 
 // První nastavení ve třech krocích
 
-/// Výběr relaye: seznam serverů z nabídky a vlastní server.
+/// Výběr relaye: servery z nabídky od nejbližšího a vlastní server. Kdo ještě nesdílí, má vybraný nejbližší.
 function relayFields(host) {
-  const offered = state.offered_relays;
-  const chosen = host ? offered.find((relay) => relay.id === host.relay_address)?.id ?? "" : offered[0]?.id ?? "";
+  let offered = byDistance(state.offered_relays);
+  const closest = () => (offered.find(({ id }) => !brakes(id)) ?? offered[0])?.id ?? "";
+  const chosen = host ? offered.find((relay) => relay.id === host.relay_address)?.id ?? "" : closest();
   const address = h("input", { name: "relay", required: !chosen, value: chosen ? "" : host?.relay_address ?? "", placeholder: "https://relay.example.org", spellcheck: "false" });
   const token = h("input", { name: "token", type: "password", autocomplete: "off", placeholder: host?.has_token ? "Saved, fill in only to change it" : "" });
   /// Adresu a token má jen vlastní server.
@@ -819,57 +824,159 @@ function relayFields(host) {
       button("Get your own relay server", () => call("open_partner", { id: null }), "plain"));
   };
   showPartner(chosen);
-  const choose = ({ target }) => {
-    ownFields.hidden = target.value !== "";
-    address.required = target.value === "";
-    showPartner(target.value);
+  let touched = false;
+  const select = (id) => {
+    ownFields.hidden = id !== "";
+    address.required = id === "";
+    showPartner(id);
   };
+  const choose = ({ target }) => { touched = true; select(target.value); };
   const row = (id, ...content) => h("li", {}, h("label", {}, h("input", { type: "radio", name: "server", value: id, checked: id === chosen, onchange: choose }), content));
   const about = (name, text) => h("span", { class: "grow" }, h("strong", {}, name), h("span", { class: "muted small" }, text));
-  const servers = offered.map((relay) => ({ id: relay.id, load: h("span", { class: "load small" }) }));
-  const update = () => servers.forEach(({ id, load }) => load.replaceChildren(...loadView(id)));
+  const servers = offered.map((relay) => {
+    const load = h("span", { class: "load small" });
+    return { id: relay.id, load, row: row(relay.id,
+      h("img", { class: "flag", src: `flags/${encodeURIComponent(relay.country)}.svg`, alt: relay.country, title: relay.country }),
+      about(relay.name, joined(relay.city, relay.promo_code && `promo code ${relay.promo_code}`)), load) };
+  });
+  const list = h("ul", { class: "list servers", role: "radiogroup", "aria-label": "Relay server" },
+    servers.map(({ row }) => row), row("", h("span", { class: "flag" }), about("My own relay", "You enter its address")));
+  /// Seřadí se jednou, hned po prvním měření. Potom by řádky utíkaly pod rukou.
+  let sorted = measured(offered);
+  const sort = () => {
+    sorted = true;
+    if (touched || list.contains(document.activeElement)) return;
+    offered = byDistance(offered);
+    list.prepend(...offered.map(({ id }) => servers.find((server) => server.id === id).row));
+    if (host) return;
+    list.querySelector(`input[value="${CSS.escape(closest())}"]`).checked = true;
+    select(closest());
+  };
+  const update = () => {
+    servers.forEach(({ id, load }) => load.replaceChildren(...loadView(id)));
+    if (!sorted && measured(offered)) sort();
+  };
   update();
   // Formulář se nepřekresluje, posluchač skončí s ním.
   const refresh = () => ownFields.isConnected ? update() : document.removeEventListener("loads", refresh);
   document.addEventListener("loads", refresh);
   return [
-    h("ul", { class: "list servers", role: "radiogroup", "aria-label": "Relay server" },
-      offered.map((relay, i) => row(relay.id,
-        h("img", { class: "flag", src: `flags/${encodeURIComponent(relay.country)}.svg`, alt: relay.country, title: relay.country }),
-        about(relay.name, joined(relay.city, relay.promo_code && `promo code ${relay.promo_code}`)), servers[i].load)),
-      row("", h("span", { class: "flag" }), about("My own relay", "You enter its address"))),
-    partner, ownFields,
+    list, partner, ownFields,
   ];
 }
 const chosenRelay = ({ elements }) => elements.server?.value || elements.relay.value.trim();
 
 const step = (mark, name, about, ...content) => h("li", {}, mark, h("div", { class: "grow" }, named("h3", name, about), content));
 
+/// Co engine nabízí. `null` u modelu znamená, že engine neříká, co má načtené.
+function offerText(models) {
+  const loaded = models.filter((model) => model.loaded).map((model) => model.name);
+  if (loaded.length) return `${loaded.join(", ")} loaded`;
+  const unknown = models.filter((model) => model.loaded === null);
+  if (!unknown.length) return "No model loaded";
+  return unknown.length === 1 ? unknown[0].name : `${unknown.length} models`;
+}
+
+/// Výběr z nalezených enginů, adresu zapíše do pole `address`.
+function engineList(engines, address) {
+  const rows = engines.map(({ addr, engine, models }) => {
+    const radio = h("input", { type: "radio", name: "found_engine", value: addr, onchange: () => {
+      address.value = addr;
+      address.dispatchEvent(new Event("change"));
+    } });
+    return { radio, row: h("li", {}, h("label", {}, radio,
+      h("span", { class: "grow" }, h("strong", {}, engine ?? "Engine"), h("span", { class: "muted small" }, offerText(models))),
+      h("span", { class: "muted small" }, addr))) };
+  });
+  const mark = () => rows.forEach(({ radio }) => { radio.checked = radio.value === address.value.trim(); });
+  address.addEventListener("change", mark);
+  mark();
+  return h("ul", { class: "list servers", role: "radiogroup", "aria-label": "Engine" }, rows.map(({ row }) => row));
+}
+/// Výběr modelu, když jich engine nabízí víc. Engine se změní až po uložení, voláním `apply`.
+function modelChoice(when) {
+  const element = h("div", { hidden: true });
+  let models = [], select = null;
+  const picked = () => models.find((model) => model.name === select?.value);
+  const loaded = () => models.find((model) => model.loaded);
+  return {
+    element,
+    /// `view` je odpověď enginu, `null` výběr schová.
+    show(view) {
+      models = view?.models.length > 1 ? view.models : [];
+      element.hidden = !models.length;
+      select = null;
+      if (!models.length) return element.replaceChildren();
+      const name = view.engine ?? "your engine";
+      const silent = models.every((model) => model.loaded === null);
+      const hint = h("p", { class: "muted small", "aria-live": "polite" });
+      const explain = () => {
+        const model = picked();
+        hint.textContent = model?.loaded === false ? `${sentence(name)} loads it when you ${when}${loaded() ? `, instead of ${loaded().name}` : ""}. It can take a few minutes.`
+          : silent ? `${sentence(name)} does not say which model is loaded, so choose it here.` : model ? "" : "You can load a model in it later, it is then shared automatically.";
+        hint.hidden = !hint.textContent;
+      };
+      select = h("select", { name: "model", required: silent, onchange: explain },
+        !loaded() && h("option", { value: "" }, silent ? "Choose a model" : "None for now"),
+        models.map((model) => h("option", { value: model.name, selected: model === loaded() }, joined(model.name, contextText(model.context), model.loaded && "loaded"))));
+      explain();
+      element.replaceChildren(field("Model to share", select), hint);
+    },
+    async apply() {
+      const model = picked();
+      if (!model) return;
+      if (model.loaded === false) await switchModel(model.name);
+      else if (model !== loaded() || models.filter((other) => other.loaded).length > 1) {
+        await call("choose_model", { model: model.name });
+        await askEngine();
+      }
+    },
+  };
+}
+const findEngines = () => invoke("find_engines").catch(() => []);
+
 function setupPage({ engines, name }) {
   const mark = h("span", { class: "number" }, "1");
   const found = h("p", { class: "muted", "aria-live": "polite" });
-  const address = h("input", { name: "engine", required: true, spellcheck: "false", pattern: "\\S+:\\d+", title: "For example 127.0.0.1:8080", value: engines[0] ?? "", placeholder: "127.0.0.1:8080", list: "engines" });
+  const address = h("input", { name: "engine", required: true, spellcheck: "false", pattern: "\\S+:\\d+", title: "For example 127.0.0.1:8080", value: engines[0]?.addr ?? "", placeholder: "127.0.0.1:8080" });
   const key = h("input", { name: "engine_key", type: "password", autocomplete: "off", placeholder: "Usually not needed" });
-  const change = h("details", { open: !engines.length }, h("summary", {}, engines.length ? "Change" : "Enter the address"),
-    h("div", { class: "two" }, field("Engine address", address), field("API key", key, null, "engine_key")),
-    h("datalist", { id: "engines" }, engines.map((engine) => h("option", { value: engine }))));
+  const choice = h("div");
+  const model = modelChoice("start sharing");
+  /// S jediným enginem není z čeho vybírat.
+  const summary = h("summary");
+  const offer = () => {
+    choice.replaceChildren(...(engines.length > 1 ? [engineList(engines, address)] : []));
+    summary.textContent = ["Enter the address", "Change"][engines.length] ?? "Another address";
+  };
+  offer();
+  const change = h("details", { open: !engines.length }, summary,
+    h("div", { class: "two" }, field("Engine address", address), field("API key", key, null, "engine_key")));
 
   const look = async () => {
     const addr = address.value.trim();
+    // Než engine odpoví, nesmí jít vybrat model toho předchozího.
+    model.show(null);
     const view = addr ? await invoke("probe_engine", { addr, key: key.value.trim() }).catch(() => null) : null;
     if (addr !== address.value.trim()) return;
+    model.show(view);
     mark.className = view ? "number done" : "number";
     mark.replaceChildren(view ? icon("check") : "1");
-    if (!addr) found.textContent = "No running engine found on this computer. Start the program that runs your model, then look again.";
+    if (!addr) found.textContent = "No engine with a model found on this computer. Start the program that runs your model and load a model in it, then look again.";
     else if (!view) found.textContent = `Nothing is responding at ${addr}. Start your engine, then look again.`;
     else {
       const loaded = view.models.filter((model) => model.loaded).map((model) => model.name);
-      found.textContent = `Found ${view.engine ?? "an engine"} ${loaded.length ? `with ${loaded.join(", ")} loaded` : "with no model loaded yet. You can continue and load one later"}.`;
+      const several = engines.length > 1 && engines.some((engine) => engine.addr === addr);
+      const name = view.engine ?? "an engine";
+      found.textContent = several ? "Several engines are running on this computer. Choose the one to share."
+        : loaded.length ? `Found ${name} with ${loaded.join(", ")} loaded.` : `Found ${name}.`;
+      if (view.models.length < 2 && !loaded.length) found.append(` ${several ? "The chosen one" : "It"} has no model loaded yet. You can continue and load one later.`);
     }
     again.hidden = Boolean(view);
   };
   const again = button("Look again", async () => {
-    if (!address.value.trim()) address.value = (await invoke("find_engines").catch(() => []))[0] ?? "";
+    engines = await findEngines();
+    address.value = address.value.trim() || (engines[0]?.addr ?? "");
+    offer();
     await look();
   });
   address.addEventListener("change", look);
@@ -877,7 +984,7 @@ function setupPage({ engines, name }) {
   look();
 
   return [onSubmit(h("form", {}, h("ol", { class: "steps" },
-    step(mark, "Your model", "engine", found, h("div", {}, again), change),
+    step(mark, "Your model", "engine", found, choice, model.element, h("div", {}, again), change),
     step(h("span", { class: "number" }, "2"), "Relay server", "relay",
       h("p", { class: "muted" }, "A small server that helps your devices find each other over the internet. It cannot read what you send. You can keep the one already chosen."),
       relayFields(null)),
@@ -893,6 +1000,7 @@ function setupPage({ engines, name }) {
     } });
     if (saved === undefined) return;
     await show("home");
+    await model.apply();
   })];
 }
 
@@ -941,8 +1049,36 @@ async function checkNow() {
   await show("home");
 }
 
+/// Engine v nastavení. Když jich tu běží víc, jde vybrat ze seznamu.
+function engineFields(host) {
+  const address = h("input", { name: "engine", required: true, spellcheck: "false", pattern: "\\S+:\\d+", title: "For example 127.0.0.1:8080", value: host.engine });
+  const key = h("input", { name: "engine_key", type: "password", autocomplete: "off" });
+  /// Klíč dosavadního enginu jinému neplatí a po uložení se zapomene.
+  const hint = () => { key.placeholder = host.has_engine_key && address.value.trim() === host.engine ? "Saved, fill in only to change it" : "Usually not needed"; };
+  address.addEventListener("change", hint);
+  hint();
+  const choice = h("div", { hidden: true });
+  /// Model dosavadního enginu se mění na hlavní stránce.
+  const model = modelChoice("save");
+  const look = async () => {
+    const addr = address.value.trim();
+    model.show(null);
+    const view = addr === host.engine ? null : await invoke("probe_engine", { addr, key: key.value.trim() }).catch(() => null);
+    if (addr === address.value.trim()) model.show(view);
+  };
+  address.addEventListener("change", look);
+  key.addEventListener("change", look);
+  findEngines().then((engines) => {
+    if (!engines.some(({ addr }) => addr !== host.engine)) return;
+    choice.hidden = false;
+    choice.replaceChildren(h("p", { class: "muted small" }, "Engines running on this computer:"), engineList(engines, address));
+  });
+  return { fields: [field("Engine address", address, null, "engine"), field("Engine API key", key, null, "engine_key")], choice: [choice, model.element], apply: model.apply };
+}
+
 function settingsPage() {
   const { host } = state;
+  const engine = host && engineFields(host);
   return [
     h("section", {}, h("h2", {}, "General"),
       check("autostart", "Start when I sign in", autostart, "Runs in the background, without this window.",
@@ -962,8 +1098,7 @@ function settingsPage() {
       h("section", {}, h("h2", {}, "This computer"), h("div", { class: "two" },
         field("Name", h("input", { name: "name", required: true, maxlength: 64, value: host.name }), "People you invite see it.", "name"),
         field("Requests at once", h("input", { name: "parallel", type: "number", min: 1, max: 1024, required: true, value: host.parallel }), "Others wait in a queue.", "parallel"),
-        field("Engine address", h("input", { name: "engine", required: true, spellcheck: "false", pattern: "\\S+:\\d+", title: "For example 127.0.0.1:8080", value: host.engine }), null, "engine"),
-        field("Engine API key", h("input", { name: "engine_key", type: "password", autocomplete: "off", placeholder: host.has_engine_key ? "Saved, fill in only to change it" : "Usually not needed" }), null, "engine_key"))),
+        engine.fields), engine.choice),
       h("section", {}, named("h2", "Relay server", "relay"), relayFields(host),
         field("Display name", h("input", { name: "relay_name", maxlength: 64, value: host.relay_name ?? "", placeholder: "Optional" }), "For your own relay, for example your company name. People you invite see it.", "relay_name"),
         check("relay_only", "Hide my IP address", host.relay_only, "Sends everything through the relay, which can be slower.")),
@@ -979,6 +1114,7 @@ function settingsPage() {
       if (saved === undefined) return;
       await show("home");
       toast("Saved");
+      await engine.apply();
     }),
     h("div", { class: "row" }, h("p", { class: "muted small grow" }, `Dropcord ${state.version}. Closing this window keeps it running.`, " ", button("Check for updates", checkNow, "plain"), " ", button("What is new", newsDialog, "plain"), " ", button("Report a problem", () => call("open_report"), "plain")), button("Quit and disconnect", () => call("quit"))),
   ];
@@ -1066,7 +1202,7 @@ async function show(name) {
     fill($("page"), [periodChoice(), h("div", { id: "usage" })]);
     await showUsage();
   } else {
-    const data = name === "setup" && { engines: await invoke("find_engines").catch(() => []), name: await invoke("computer_name") };
+    const data = name === "setup" && { engines: await findEngines(), name: await invoke("computer_name") };
     await askAutostart();
     if (name === "settings") reports = state.host ? await invoke("engine_reports_activity").catch(() => null) : null;
     view = name;

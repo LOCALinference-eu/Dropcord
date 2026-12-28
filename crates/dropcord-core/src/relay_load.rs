@@ -1,6 +1,7 @@
 //! Jak je server z nabídky vytížený a jak daleko je.
 
 use std::{
+    cmp::Reverse,
     future::pending,
     time::{Duration, Instant},
 };
@@ -11,10 +12,11 @@ use hyper_util::rt::TokioIo;
 use serde::{Deserialize, Serialize};
 use tokio::{
     net::TcpStream,
+    task::JoinSet,
     time::{sleep, timeout},
 };
 
-use crate::{OfferedRelay, network::milliseconds};
+use crate::{OfferedRelay, network::milliseconds, offered_relays};
 
 const TIMEOUT: Duration = Duration::from_secs(4);
 const MAX_ANSWER: usize = 4096;
@@ -83,6 +85,21 @@ impl OfferedRelay {
     pub async fn load(&self) -> Option<RelayLoad> {
         timeout(TIMEOUT, ask(self.status.as_deref()?)).await.ok()?
     }
+}
+
+/// Servery z nabídky od nejbližšího k tomuto počítači. Na konci jsou ty, které neodpověděly.
+pub async fn measured_relays() -> Vec<(&'static OfferedRelay, Option<RelayLoad>)> {
+    let mut asked = JoinSet::new();
+    for (place, relay) in offered_relays().iter().enumerate() {
+        asked.spawn(async move { (place, relay, relay.load().await) });
+    }
+    let mut relays = asked.join_all().await;
+    relays.sort_by_key(|(place, _, load)| (distance(*load), *place));
+    relays.into_iter().map(|(_, relay, load)| (relay, load)).collect()
+}
+
+fn distance(load: Option<RelayLoad>) -> impl Ord {
+    (Reverse(load.is_some()), load.map(|load| load.ping))
 }
 
 /// Jak často se zjišťuje, zda relay zpomaluje.
@@ -156,6 +173,14 @@ mod tests {
             stream.write_all(answer.as_bytes()).await.unwrap();
         };
         tokio::join!(ask(&addr), serve).0
+    }
+
+    #[test]
+    fn closest_server_is_first_and_silent_one_last() {
+        let at = |ping| Some(RelayLoad { ping, load: 0, slowed: false, limited: false });
+        let mut loads = [None, at(131), at(14), at(23)];
+        loads.sort_by_key(|load| distance(*load));
+        assert_eq!(loads, [at(14), at(23), at(131), None]);
     }
 
     #[tokio::test]

@@ -1,5 +1,11 @@
 # What is new in Dropcord
 
+## 0.2.7 (2026-12-28)
+
+- **The closest relay server is offered first.** Dropcord measures how far each free server is and sorts the list by it. When you start sharing, the closest one is already chosen. If you share already, your server stays as it is. The command `dropcord relays` sorts them the same way and shows the milliseconds and the load.
+- **Choose between several engines.** If more engines run on your computer, Dropcord lists them with their models and you choose the one to share, also later in Settings. If it has more models, you choose the model too, and the engine loads it if needed. The one with a loaded model is offered first and engines without any model are left out.
+- **The right copy starts when you sign in.** If you first ran Dropcord from a ZIP file or moved it, Windows, macOS or Linux kept starting the old copy. Now the copy you run takes over by itself.
+
 ## 0.2.6 (2026-12-28)
 
 - **A free relay server in the USA.** It is called CentrixNodes.net and it is in Buffalo, New York. If the model is used in America, choose it in Settings. From Europe the servers in Prague and Nuremberg are much closer. Devices you already invited learn about the change by themselves.

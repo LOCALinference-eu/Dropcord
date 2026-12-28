@@ -5,11 +5,10 @@ use std::{collections::BTreeMap, net::SocketAddr, time::Duration};
 use dropcord_core::{
     Agent, AgentSettings, Device, Engine, EngineModel, Error, HostSettings, Invite, Models,
     NetworkOptions, OWN_RELAY, Policy, RELAY_HOSTING, Relay, RelayLoad, Release, SWITCHING,
-    Schedule, changelog, offered_relays, report_address,
+    Schedule, changelog, measured_relays, offered_relays, report_address,
 };
 use serde::{Deserialize, Serialize};
 use tauri::State;
-use tokio::task::JoinSet;
 
 use crate::{
     app::{App, Snapshot, UsageView},
@@ -46,9 +45,12 @@ struct ModelView {
 
 impl EngineView {
     async fn read(engine: Engine) -> Answer<Self> {
-        let models = engine.models().await.map_err(text)?;
+        Ok(Self::new(engine.models().await.map_err(text)?))
+    }
+
+    fn new(models: Vec<EngineModel>) -> Self {
         let owner = models.iter().find_map(|model| model.owner.as_deref());
-        Ok(Self {
+        Self {
             engine: owner.and_then(engine_name),
             models: models
                 .into_iter()
@@ -58,7 +60,7 @@ impl EngineView {
                     context,
                 })
                 .collect(),
-        })
+        }
     }
 }
 
@@ -91,11 +93,8 @@ pub async fn probe_engine(addr: SocketAddr, key: String) -> Answer<EngineView> {
 /// Vytížení a odezva serverů z nabídky podle jejich označení. Chybí ty, které neodpověděly.
 #[tauri::command]
 pub async fn relay_loads() -> BTreeMap<&'static str, RelayLoad> {
-    let mut asked = JoinSet::new();
-    for relay in offered_relays() {
-        asked.spawn(async { relay.load().await.map(|load| (relay.id.as_str(), load)) });
-    }
-    asked.join_all().await.into_iter().flatten().collect()
+    let relays = measured_relays().await.into_iter();
+    relays.filter_map(|(relay, load)| Some((relay.id.as_str(), load?))).collect()
 }
 
 /// Spotřeba za posledních `days` dní, dnešek je jeden.
@@ -104,9 +103,18 @@ pub fn usage(core: State<'_, &'static App>, days: u64) -> Answer<UsageView> {
     core.usage(days).map_err(text)
 }
 
+#[derive(Serialize)]
+pub struct FoundEngine {
+    addr: SocketAddr,
+    #[serde(flatten)]
+    view: EngineView,
+}
+
+/// Enginy s modely na tomto počítači, první jsou ty s načteným.
 #[tauri::command]
-pub async fn find_engines() -> Vec<SocketAddr> {
-    Engine::find().await
+pub async fn find_engines() -> Vec<FoundEngine> {
+    let found = Engine::find().await.into_iter();
+    found.map(|(addr, models)| FoundEngine { addr, view: EngineView::new(models) }).collect()
 }
 
 #[tauri::command]
@@ -156,12 +164,12 @@ pub async fn save_host(
         if !form.token.is_empty() {
             settings.relay.token = Some(form.token);
         }
+        settings.change_engine(form.engine);
         if !form.engine_key.is_empty() {
             settings.engine_key = Some(form.engine_key);
         }
         settings.name = form.name;
         settings.relay_only = form.relay_only;
-        settings.engine = form.engine;
         settings.parallel = form.parallel.max(1);
         Ok(())
     });

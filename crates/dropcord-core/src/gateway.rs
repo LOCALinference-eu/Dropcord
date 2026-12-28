@@ -361,21 +361,31 @@ pub(crate) async fn read_body(body: Incoming) -> Result<Bytes, Refusal> {
     }
 }
 
+/// Vynechá enginy bez modelů a dopředu dá ty, které mají model načtený.
+fn worth_sharing(
+    mut engines: Vec<(SocketAddr, Vec<EngineModel>)>,
+) -> Vec<(SocketAddr, Vec<EngineModel>)> {
+    engines.retain(|(_, models)| !models.is_empty());
+    engines.sort_by_key(|(_, models)| !models.iter().any(|model| model.loaded == Some(true)));
+    engines
+}
+
 impl Engine {
-    /// Najde enginy běžící na tomto počítači. Ptá se bez klíče a jen na seznam modelů.
-    pub async fn find() -> Vec<SocketAddr> {
+    /// Najde enginy běžící na tomto počítači i s jejich modely. Ptá se bez klíče a jen na seznam
+    /// modelů. Engine bez modelů není co sdílet, proto ve výsledku není.
+    pub async fn find() -> Vec<(SocketAddr, Vec<EngineModel>)> {
         let mut searches = JoinSet::new();
         for (order, port) in USUAL_PORTS.into_iter().enumerate() {
             let addr = SocketAddr::from(([127, 0, 0, 1], port));
             searches.spawn(async move {
                 let engine = Engine { addr, api_key: None, parallel: 1, model: None };
-                let models = timeout(FIND_TIMEOUT, engine.models()).await;
-                matches!(models, Ok(Ok(_))).then_some((order, addr))
+                let models = timeout(FIND_TIMEOUT, engine.models()).await.ok()?.ok()?;
+                Some((order, (addr, models)))
             });
         }
         let mut found: Vec<_> = searches.join_all().await.into_iter().flatten().collect();
-        found.sort_unstable();
-        found.into_iter().map(|(_, addr)| addr).collect()
+        found.sort_unstable_by_key(|(order, _)| *order);
+        worth_sharing(found.into_iter().map(|(_, engine)| engine).collect())
     }
 
     /// Modely enginu včetně nenačtených. Dotaz žádný model nenačte.
@@ -706,6 +716,27 @@ mod tests {
     use super::*;
 
     type Parts = mpsc::Sender<Result<Frame<Bytes>, Infallible>>;
+
+    #[test]
+    fn engine_with_a_loaded_model_is_first_and_empty_one_is_left_out() {
+        let engine = |port, loaded: &[Option<bool>]| {
+            let model = |loaded: &Option<bool>| EngineModel {
+                name: "model".to_owned(),
+                loaded: *loaded,
+                context: None,
+                owner: None,
+            };
+            (SocketAddr::from(([127, 0, 0, 1], port)), loaded.iter().map(model).collect())
+        };
+        let found = vec![
+            engine(1, &[]),
+            engine(2, &[Some(false)]),
+            engine(3, &[None]),
+            engine(4, &[Some(false), Some(true)]),
+        ];
+        let ports: Vec<_> = worth_sharing(found).iter().map(|(addr, _)| addr.port()).collect();
+        assert_eq!(ports, [4, 2, 3]);
+    }
 
     /// Zařízení uprostřed odpovědi, jejíž části posílá test místo enginu.
     async fn answering() -> (Parts, DuplexStream) {

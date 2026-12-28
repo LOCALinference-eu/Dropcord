@@ -59,7 +59,7 @@ pub use network::{Network, NetworkOptions, RelayState, Route, Transport, read_ce
 pub use pairing::Invite;
 pub use pause::{Pause, Paused, on_battery};
 pub use relay::{OWN_RELAY, OfferedRelay, RELAY_HOSTING, Relay, offered_relays};
-pub use relay_load::{RelayLoad, Slowed};
+pub use relay_load::{RelayLoad, Slowed, measured_relays};
 pub use schedule::{Schedule, end_text};
 pub use served::{Offer, ServedModel, local_offer};
 pub use slowdown::{Notices, Slowdown};

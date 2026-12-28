@@ -12,7 +12,7 @@ use dropcord_core::{
     HostSettings, HostStore, Invite, Live, Models, NetworkOptions, OWN_RELAY, Offer, Paused,
     Policy, RELAY_HOSTING, Relay, RelayState, Release, Route, SWITCHING, SavedBackup, SavedHost,
     Slowdown, Spending, Update, Updates, Usage, changelog, computer_name, end_text, local_offer,
-    offered_relays, on_battery, read_certificates,
+    measured_relays, on_battery, read_certificates,
 };
 use serde_json::{Value, json};
 use tokio::sync::watch;
@@ -492,8 +492,12 @@ async fn run(cli: Cli) -> Result<Report> {
             }
         }
         Command::Relays => {
-            for relay in offered_relays() {
-                out.line(format!("{}: {relay}", relay.short()));
+            let relays = measured_relays().await;
+            for (relay, load) in &relays {
+                let distance = load.map_or("not responding".into(), |load| {
+                    format!("{} ms away, {}% load", load.ping, load.load)
+                });
+                out.line(format!("{}: {relay}, {distance}", relay.short()));
                 if let Some(code) = &relay.promo_code {
                     out.line(format!("  promo code from this partner: {code}"));
                 }
@@ -501,13 +505,14 @@ async fn run(cli: Cli) -> Result<Report> {
                     out.line(format!("  your own server from this partner: {link}"));
                 }
             }
-            if offered_relays().is_empty() {
+            if relays.is_empty() {
                 out.line("no relays are offered yet, use your own");
             }
-            let relays = offered_relays().iter().map(|relay| {
+            let relays = relays.iter().map(|(relay, load)| {
                 json!({ "id": relay.short(), "name": relay.name, "country": relay.country, "city": relay.city,
                     "provider": relay.provider, "address": relay.url,
-                    "promo_code": relay.promo_code, "buy_url": relay.buy_url })
+                    "promo_code": relay.promo_code, "buy_url": relay.buy_url,
+                    "ping": load.map(|load| load.ping), "load": load.map(|load| load.load) })
             });
             out.set("relays", relays.collect::<Vec<_>>());
             out.line(format!("services for your own relay: {RELAY_HOSTING}"));
@@ -943,7 +948,7 @@ async fn setup(store: &HostStore, mut args: SetupArgs, out: &mut Report) -> Resu
             settings.relay.set_name(Some(name).filter(|name| !name.is_empty()))?;
         }
         if let Some(engine) = args.engine {
-            settings.engine = engine;
+            settings.change_engine(engine);
         }
         if let Some(token) = args.relay_token {
             settings.relay.token = Some(token).filter(|token| !token.is_empty());
@@ -1014,10 +1019,18 @@ async fn setup(store: &HostStore, mut args: SetupArgs, out: &mut Report) -> Resu
 
 async fn find_engine() -> Result<SocketAddr> {
     match Engine::find().await.as_slice() {
-        [engine] => Ok(*engine),
-        [] => bail!("no known engine is running on this computer, start it or use --engine"),
+        [(engine, _)] => Ok(*engine),
+        [] => bail!(
+            "no engine with a model was found on this computer, start it and load a model, or use --engine"
+        ),
         several => {
-            let several: Vec<_> = several.iter().map(ToString::to_string).collect();
+            let several = several.iter().map(|(addr, models)| {
+                let loaded = model_names(models, Some(true));
+                let loaded =
+                    if loaded.is_empty() { "nothing".into() } else { loaded.join(" and ") };
+                format!("{addr} with {loaded} loaded")
+            });
+            let several: Vec<_> = several.collect();
             bail!(
                 "several engines are running here, choose one with --engine: {}",
                 several.join(", ")

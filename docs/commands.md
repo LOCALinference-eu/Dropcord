@@ -68,7 +68,7 @@ On a computer that only uses models of others, `ready` is `true` when at least o
 
 ### dropcord relays
 
-Lists the relay servers you can choose from, with their countries, and the address of [recommended services for your own relay](https://dropcord.localinference.eu/relay-hosting/).
+Lists the relay servers you can choose from, with their countries. The one closest to this computer is first, with its distance in milliseconds and its load. In `--json` they are in `ping` and `load`, and both are `null` when a server does not respond. The command also shows the address of [recommended services for your own relay](https://dropcord.localinference.eu/relay-hosting/).
 
 ### dropcord pair
 

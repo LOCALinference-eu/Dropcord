@@ -92,6 +92,7 @@ fn main() {
             }
             show_in_dock(app.handle(), false);
             tray::create(app.handle(), core)?;
+            startup::follow_program(app.handle());
             tauri::async_runtime::spawn(core.keep_running());
             tauri::async_runtime::spawn(core.follow_updates());
             tauri::async_runtime::spawn(publish(app.handle().clone(), core));

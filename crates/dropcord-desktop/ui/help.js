@@ -64,8 +64,8 @@ export const HELP = {
   // Nastavení sdílení
   engine: ["Your model", [
     ["What an engine is", "The program that runs the model on this computer, for example Basalt, Gufo or oMLX. Dropcord does not run models itself."],
-    ["How it is found", "Dropcord looks for a running engine on this computer. If yours is not found, enter the address shown in the engine."],
-    ["What happens", "The model it has loaded is shared. Nothing in the engine changes."],
+    ["How it is found", "Dropcord looks for engines with a model on this computer. If there are several, you choose one, and the one with a loaded model is offered first. If yours is not found, load a model in it or enter the address shown in the engine."],
+    ["What happens", "The model it has loaded is shared and nothing in the engine changes. If it offers more models, you can choose another one, and the engine loads it when you start sharing. One computer shares one model at a time."],
   ]],
   engine_key: ["Engine API key", [
     ["When you need it", "Only if you set a key in your engine. Otherwise leave it empty."],
@@ -74,7 +74,7 @@ export const HELP = {
   relay: ["Relay server", [
     ["Why it is needed", "Home computers usually cannot be reached from the internet. The relay is a small server that helps your devices find each other."],
     ["How it works", "Devices then connect directly if they can. If not, the relay passes the encrypted data along. It sees who connects, when and how much, but not the content."],
-    ["Which one to choose", "The one closest to where the model is used, so look at the flag and the milliseconds. Servers from the list are free, need no sign-up and are looked after by the authors of Dropcord. After a lot of data in one day they only slow down, and you see it here. Your company or a friend may run their own, or you can run the free iroh-relay program yourself."],
+    ["Which one to choose", "The one closest to where the model is used. The list starts with the server closest to this computer, which is right if people near you use the model. If they are in another part of the world, choose by the flag. Servers from the list are free, need no sign-up and are looked after by the authors of Dropcord. After a lot of data in one day they only slow down, and you see it here. Your company or a friend may run their own, or you can run the free iroh-relay program yourself."],
     ["Load and distance", "The bar shows how much of its own capacity the server uses right now, so you can compare servers of any size. The milliseconds are the way from this computer to the server and back. It matters only for devices that cannot connect directly."],
     ["When you change it", "Devices you already invited learn the new server by themselves the next time they connect. Until then the old one has to keep running."],
   ]],

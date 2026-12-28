@@ -24,7 +24,11 @@ The window restarts sharing for you when you save. On the command line restart `
 
 ## Finding the engine
 
-Dropcord looks at the usual ports on the same computer, for example 8080 (Basalt, Gufo, llama.cpp before October 2026), 8000 (vLLM, oMLX), 1234 (LM Studio) and 11434 (Ollama). It asks only for the list of models. If your engine runs elsewhere, enter its address, for example `192.168.1.20:8000`. Newer versions of llama.cpp use port 9931, so enter `127.0.0.1:9931`. Dropcord does not encrypt the way between those two computers.
+Dropcord looks at the usual ports on the same computer, for example 8080 (Basalt, Gufo, llama.cpp before October 2026), 8000 (vLLM, oMLX), 1234 (LM Studio) and 11434 (Ollama). It asks only for the list of models, and leaves out engines that have none.
+
+If several engines are running, you choose one of them. The window lists each with its model and offers the one with a loaded model first. On the command line, choose it with `--engine`. If the chosen engine has more models, you also choose the model, and the loaded one is offered first. If you choose a model that is not loaded, the engine loads it when you start sharing, which can take a few minutes. You can choose another engine later in Settings. The API key of the previous engine is not sent to the new one, so enter a new key if it needs one.
+
+If your engine runs elsewhere, enter its address, for example `192.168.1.20:8000`. Newer versions of llama.cpp use port 9931, so enter `127.0.0.1:9931`. Dropcord does not encrypt the way between those two computers.
 
 ## Invite links
 
