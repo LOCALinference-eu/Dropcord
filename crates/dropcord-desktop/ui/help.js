@@ -126,12 +126,19 @@ export const HELP = {
   ]],
   updates: ["Check for new versions", [
     ["What happens", "After it starts, once a day and when you open this window, Dropcord asks our website for the number of the newest version. It sends nothing about you, but the website sees your IP address, like with any visit."],
-    ["When there is a new one", "You see it at the top of this window. Update now downloads it from GitHub, checks our signature, lets answers in progress finish and starts the new version. Nothing is downloaded or installed until you click. If the button is missing, download the new version from our website."],
+    ["When there is a new one", "You see it at the top of this window. Update now downloads it from GitHub, checks our signature, lets answers in progress finish and starts the new version. Unless you allow automatic updates, nothing is downloaded or installed until you click. If the button is missing, download the new version from our website."],
     ["If it is off", "Dropcord asks only when you choose Check for updates at the bottom of Settings. Do it from time to time, a new version may fix a security problem."],
+  ]],
+  automatic: ["Automatic updates", [
+    ["When it happens", "When nobody has used a model through this computer for 10 minutes, neither you nor the people you share with, and this window is closed. If somebody starts while the new version downloads, Dropcord waits for the next quiet moment."],
+    ["What others notice", "The connection is gone for a few seconds, then it comes back by itself. Links, devices and settings stay."],
+    ["Not on the first day", "A new version installs two days after its release, so we can take back one with a mistake. A security fix does not wait, and neither does a version that the relay server requires."],
+    ["If it fails", "The previous version stays and you see it at the top of this window. Dropcord does not try the same version again by itself, you can with Update now."],
+    ["On Linux", "Your system asks for the administrator password, so it cannot happen by itself. You get a notification instead."],
   ]],
 
   notices: ["Notifications", [
-    ["What happens", "The system shows a short message when a new device connects, when a device uses up its tokens for today, when sharing pauses on battery, and when a relay server slows you or the other side down. Click it to open this window."],
+    ["What happens", "The system shows a short message when a new device connects, when a device uses up its tokens for today, when sharing pauses on battery, when a relay server slows you or the other side down, and when a new version waits for you. Click it to open this window."],
     ["How often", "Once a day about the same thing at most, and not while you are looking at this window. When a relay server is slow, the icon near the clock has an orange dot for as long as it lasts."],
     ["If it is off", "You still see everything in this window."],
   ]],

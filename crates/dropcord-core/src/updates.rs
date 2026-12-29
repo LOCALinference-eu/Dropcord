@@ -3,6 +3,7 @@
 
 use std::{path::PathBuf, time::Duration};
 
+use chrono::{NaiveDate, Utc};
 use iroh::tls::default_provider;
 use reqwest::{Client, ClientBuilder, Proxy, StatusCode, Url, redirect::Policy};
 use serde::{Deserialize, Serialize};
@@ -28,6 +29,8 @@ const BACKGROUND_TIMEOUT: Duration = Duration::from_secs(20);
 const DAY: Duration = Duration::from_secs(24 * 60 * 60);
 /// Web nebyl dostupný, například hned po přihlášení ještě nejede Wi-Fi.
 const RETRY: Duration = Duration::from_secs(60 * 60);
+/// Kolik dní po vydání si aplikace verzi sama nenainstaluje, aby šla chybná včas stáhnout.
+const SETTLING: i64 = 2;
 
 /// Verze novější než tato.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -37,6 +40,16 @@ pub struct Update {
     pub notes: String,
     /// V této verzi je bezpečnostní chyba.
     pub safety: bool,
+    /// Den vydání, když mu rozumíme.
+    #[serde(skip)]
+    pub date: Option<NaiveDate>,
+}
+
+impl Update {
+    /// Vydání už je dost staré. Oprava bezpečnosti nečeká.
+    fn is_settled(&self, today: NaiveDate) -> bool {
+        self.safety || self.date.is_some_and(|date| (today - date).num_days() >= SETTLING)
+    }
 }
 
 /// Kontrola nových verzí a její vypínač, společný pro okno i příkazovou řádku.
@@ -55,11 +68,17 @@ struct AppSettings {
     /// Verze, na kterou se právě aktualizuje.
     #[serde(default)]
     installing: Option<String>,
+    /// Zda se smí aplikace aktualizovat sama. `None`, dokud se uživatel nerozhodl.
+    #[serde(default)]
+    automatic: Option<bool>,
+    /// Verze, jejíž instalace selhala. Sama ji aplikace znovu nezkouší.
+    #[serde(default)]
+    given_up: Option<String>,
 }
 
 impl Default for AppSettings {
     fn default() -> Self {
-        Self { check_updates: true, seen: None, installing: None }
+        Self { check_updates: true, seen: None, installing: None, automatic: None, given_up: None }
     }
 }
 
@@ -90,6 +109,28 @@ impl Updates {
         })
     }
 
+    /// Zda se smí aplikace aktualizovat sama. `None`, dokud se uživatel nerozhodl.
+    pub fn automatic(&self) -> Option<bool> {
+        self.settings().load().ok()??.automatic
+    }
+
+    pub fn set_automatic(&self, automatic: bool) -> Result<()> {
+        self.settings().update(|settings| {
+            settings.get_or_insert_default().automatic = Some(automatic);
+            Ok(())
+        })
+    }
+
+    /// Má si aplikace tuto verzi nainstalovat sama? `urgent` znamená, že s tou současnou už
+    /// nejde pracovat, a tak se nečeká.
+    pub fn installs_itself(&self, update: &Update, urgent: bool) -> bool {
+        let Ok(Some(settings)) = self.settings().load() else { return false };
+        settings.check_updates
+            && settings.automatic == Some(true)
+            && settings.given_up.as_ref() != Some(&update.version)
+            && (urgent || update.is_settled(Utc::now().date_naive()))
+    }
+
     /// Zjistí po spuštění, co je nového od minula. `used` říká, že nastavení už nějaké je,
     /// takže jde o aktualizaci, a ne o první spuštění.
     pub fn start(&self, used: bool) -> Result<News> {
@@ -102,6 +143,9 @@ impl Updates {
             let current_numbers = numbers(current);
             let failed = settings.installing.take();
             let failed = failed.filter(|version| numbers(version) > current_numbers);
+            if failed.is_some() {
+                settings.given_up.clone_from(&failed);
+            }
             let seen = settings
                 .seen
                 .get_or_insert_with(|| if used { "0.1.0" } else { current }.to_owned());
@@ -123,10 +167,21 @@ impl Updates {
     }
 
     /// Zapamatuje si, na jakou verzi se přechází, aby se po spuštění poznal neúspěch.
-    pub fn set_installing(&self, version: Option<&str>) -> Result<()> {
+    pub fn set_installing(&self, version: &str) -> Result<()> {
         self.settings().update(|settings| {
-            settings.get_or_insert_default().installing = version.map(ToOwned::to_owned);
+            settings.get_or_insert_default().installing = Some(version.to_owned());
             Ok(())
+        })
+    }
+
+    /// Aktualizace se nepovedla. Vrátí, zda už instalace začala, taková se sama neopakuje.
+    pub fn stop_installing(&self) -> Result<bool> {
+        self.settings().update(|settings| {
+            let settings = settings.get_or_insert_default();
+            let failed = settings.installing.take();
+            let begun = failed.is_some();
+            settings.given_up = failed.or(settings.given_up.take());
+            Ok(begun)
         })
     }
 
@@ -215,6 +270,8 @@ struct Newest {
     notes: String,
     /// Starší verze než tato mají bezpečnostní chybu.
     oldest_safe: String,
+    #[serde(default)]
+    date: String,
 }
 
 fn newer(answer: &[u8], current: &str) -> Option<Update> {
@@ -223,11 +280,12 @@ fn newer(answer: &[u8], current: &str) -> Option<Update> {
 
 /// Vnější `None` znamená, že odpovědi nerozumíme, vnitřní, že novější verze není.
 fn compare(answer: &[u8], current: &str) -> Option<Option<Update>> {
-    let Newest { version, notes, oldest_safe } = serde_json::from_slice(answer).ok()?;
+    let Newest { version, notes, oldest_safe, date } = serde_json::from_slice(answer).ok()?;
     let current = numbers(current)?;
     let safety = current < numbers(&oldest_safe)?;
     let notes = our_page(&notes)?;
-    Some((numbers(&version)? > current).then_some(Update { version, notes, safety }))
+    let date = date.parse().ok();
+    Some((numbers(&version)? > current).then_some(Update { version, notes, safety, date }))
 }
 
 /// Přesně tři čísla oddělená tečkou, nic jiného nevydáváme.
@@ -361,11 +419,51 @@ mod tests {
     fn failed_installation_is_told_once() {
         let dir = tempfile::tempdir().unwrap();
         let updates = Updates::new(dir.path());
-        updates.set_installing(Some("999.0.0")).unwrap();
+        updates.set_installing("999.0.0").unwrap();
+        updates.set_automatic(true).unwrap();
         assert_eq!(updates.start(false).unwrap().failed.as_deref(), Some("999.0.0"));
+        let newest = answer("999.0.0", NOTES, "998.0.0");
+        assert!(!updates.installs_itself(&newer(newest.as_bytes(), CURRENT).unwrap(), true));
         assert_eq!(updates.start(false).unwrap().failed, None);
-        updates.set_installing(Some(CURRENT)).unwrap();
+        updates.set_installing(CURRENT).unwrap();
         assert_eq!(updates.start(false).unwrap().failed, None);
+    }
+
+    #[test]
+    fn installs_itself_only_when_allowed_and_settled() {
+        let dir = tempfile::tempdir().unwrap();
+        let updates = Updates::new(dir.path());
+        let released = |days: i64, oldest_safe| {
+            let day = (Utc::now() - chrono::Duration::days(days)).date_naive().to_string();
+            let answer = answer("999.0.0", NOTES, oldest_safe).replace("2026-12-25", &day);
+            newer(answer.as_bytes(), CURRENT).unwrap()
+        };
+        let (fresh, settled) = (released(1, "0.1.0"), released(3, "0.1.0"));
+        // Bez rozhodnutí uživatele nic, ani naléhavé.
+        assert_eq!(updates.automatic(), None);
+        assert!(!updates.installs_itself(&settled, true));
+        updates.set_automatic(true).unwrap();
+        assert!(updates.installs_itself(&settled, false));
+        assert!(!updates.installs_itself(&fresh, false));
+        assert!(updates.installs_itself(&fresh, true));
+        assert!(updates.installs_itself(&released(0, "998.0.0"), false));
+        assert!(!updates.installs_itself(&Update { date: None, ..settled.clone() }, false));
+        // Kdo nechce ani kontrolu, nechce ani instalaci.
+        updates.set_enabled(false).unwrap();
+        assert!(!updates.installs_itself(&settled, true));
+        updates.set_enabled(true).unwrap();
+
+        // Nestažený soubor se smí zkusit znovu, nepovedená instalace ne.
+        assert!(!updates.stop_installing().unwrap());
+        assert!(updates.installs_itself(&settled, false));
+        updates.set_installing("999.0.0").unwrap();
+        assert!(updates.stop_installing().unwrap());
+        assert!(!updates.installs_itself(&settled, true));
+        assert!(!updates.stop_installing().unwrap());
+        assert!(!updates.installs_itself(&settled, true));
+        assert!(updates.installs_itself(&Update { version: "999.0.1".into(), ..settled }, false));
+        updates.set_automatic(false).unwrap();
+        assert_eq!(updates.automatic(), Some(false));
     }
 
     /// Odpověď místního serveru a požadavek, který dostal.

@@ -49,6 +49,31 @@ async fn connection_moves_to_the_direct_route() {
     assert_eq!(get(client.local_addr(), "/v1/models").await.status, 200);
 }
 
+/// Podle klidu se aplikace sama aktualizuje, nesmí proto začít uprostřed odpovědi.
+#[tokio::test]
+async fn both_sides_know_when_the_model_is_used() {
+    let (relay, engine) = (TestRelay::start().await, FakeEngine::start().await);
+    let (host_key, device) = (key(), key());
+    let host = relay.host(&host_key, engine.engine(), &[(&device, everything())]).await;
+    let client = relay.client(&device, &host_key).await;
+    let quiet = || (host.quiet(), client.quiet());
+
+    // Některé aplikace se na seznam modelů ptají pořád.
+    let start = std::time::Instant::now();
+    assert_eq!(get(client.local_addr(), "/v1/models").await.status, 200);
+    assert!(quiet().0 >= start.elapsed() / 2 && quiet().1 >= start.elapsed() / 2);
+
+    let answer = open(client.local_addr(), "nekonecny").await;
+    assert_eq!(quiet(), (Duration::ZERO, Duration::ZERO));
+    drop(answer);
+    let over = async {
+        while quiet().0.is_zero() || quiet().1.is_zero() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    };
+    timeout(Duration::from_secs(10), over).await.expect("odpověď se počítá i po přerušení");
+}
+
 #[tokio::test]
 async fn wrong_relay_token_is_reported() {
     let (mut relay, engine) = (TestRelay::start().await, FakeEngine::start().await);

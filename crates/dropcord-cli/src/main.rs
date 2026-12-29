@@ -798,7 +798,7 @@ fn show_notes(out: &mut Report) {
     out.set("releases", releases);
 }
 
-fn update_text(Update { version, notes, safety }: &Update) -> String {
+fn update_text(Update { version, notes, safety, .. }: &Update) -> String {
     match safety {
         true => format!(
             "update: IMPORTANT, version {version} fixes a security problem, install it soon: {notes}"

@@ -1,21 +1,33 @@
 //! Aktualizace jedním klepnutím. Stažený soubor ověřilo jádro, tady se jen nainstaluje stejnou
 //! cestou, jakou se aplikace na počítač dostala, a znovu spustí.
+//!
+//! Když to uživatel dovolí, udělá totéž aplikace sama ve chvíli, kdy ji nikdo nepoužívá.
 
 use std::{
+    ffi::OsStr,
     path::{Path, PathBuf},
     process::{Command, ExitStatus, Stdio},
     sync::OnceLock,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use dropcord_core::{can_check_updates, download_update};
 use serde::Serialize;
 use tauri::{AppHandle, Manager};
 
-use crate::{DataDir, OWN_DATA_DIR, app::App, startup};
+use crate::{DataDir, HIDDEN, OWN_DATA_DIR, WINDOW, app::App, startup};
 
 /// Jak dlouho se čeká na dokončení rozpracovaných odpovědí.
 const FINISH: Duration = Duration::from_secs(3 * 60);
+/// Jak dlouho nesmí nikdo model použít, než se aplikace aktualizuje sama. Agent mezi kroky
+/// mlčí i několik minut, třeba když spouští testy.
+const QUIET: Duration = Duration::from_secs(10 * 60);
+/// Jak často se hledá vhodná chvíle.
+const TICK: Duration = Duration::from_secs(60);
+/// Po nedostupném webu.
+const HOUR: Duration = Duration::from_secs(60 * 60);
+/// Po neúspěchu, aby se velký soubor nestahoval pořád dokola.
+const DAY: Duration = Duration::from_secs(24 * 60 * 60);
 const LINUX_PROGRAM: &str = "/usr/bin/dropcord-desktop";
 
 /// Co aktualizace právě dělá.
@@ -32,6 +44,14 @@ pub enum Step {
     Failed {
         reason: String,
     },
+}
+
+/// Kdo aktualizaci spustil.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum By {
+    User,
+    /// Aplikace sama. Spustí se zase bez okna a neúspěch stahování nehlásí.
+    Itself,
 }
 
 /// Jak je aplikace nainstalovaná.
@@ -113,21 +133,63 @@ fn package() -> Option<&'static Package> {
     PACKAGE.get_or_init(Package::find).as_ref()
 }
 
+/// Zda to jde i bez uživatele. V Linuxu se systém ptá na heslo.
+pub fn is_silent() -> bool {
+    cfg!(not(target_os = "linux")) && is_possible()
+}
+
+/// Počká na vhodnou chvíli a aplikaci aktualizuje, pokud to uživatel dovolil. Samo neskončí.
+pub async fn keep_current(app: AppHandle, core: &'static App) {
+    if !is_silent() {
+        return;
+    }
+    let mut next = Instant::now() + QUIET;
+    loop {
+        let before = Instant::now();
+        tokio::time::sleep(TICK).await;
+        // Po probuzení ze spánku si k počítači nejspíš právě někdo sedá.
+        if before.elapsed() > 2 * TICK {
+            next = next.max(Instant::now() + QUIET);
+        }
+        if Instant::now() < next || !is_free(&app, core).await || core.own_update().await.is_none()
+        {
+            continue;
+        }
+        // Od posledního dotazu mohl uplynout den a chybné vydání už být stažené.
+        if core.check_now().await.is_err() {
+            next = Instant::now() + HOUR;
+        } else if core.own_update().await.is_some() {
+            install(app.clone(), core, By::Itself).await;
+            if is_free(&app, core).await {
+                next = Instant::now() + DAY;
+            }
+        }
+    }
+}
+
+/// Aplikaci teď nikdo nepoužívá, ani se nedívá do okna.
+async fn is_free(app: &AppHandle, core: &App) -> bool {
+    app.get_webview_window(WINDOW).is_none() && core.is_unused(QUIET).await
+}
+
 /// Nainstaluje verzi, o které okno ví. Když se to povede, tento program skončí a spustí se nový.
-pub async fn install(app: AppHandle, core: &'static App) {
+pub async fn install(app: AppHandle, core: &'static App, by: By) {
     let Some(version) = core.update().map(|update| update.version) else { return };
     if !core.begin_update() {
         return;
     }
-    let result = run(&app, core, &version).await;
+    let result = run(&app, core, &version, by).await;
     if let Err(reason) = result {
-        let _ = core.updates.set_installing(None);
+        let begun = core.updates.stop_installing().unwrap_or(true);
         core.reopen().await;
-        core.set_step(Step::Failed { reason });
+        match by {
+            By::Itself if !begun => core.end_update(),
+            _ => core.set_step(Step::Failed { reason }),
+        }
     }
 }
 
-async fn run(app: &AppHandle, core: &'static App, version: &str) -> Result<(), String> {
+async fn run(app: &AppHandle, core: &'static App, version: &str, by: By) -> Result<(), String> {
     let package = package().ok_or("this copy of Dropcord cannot update itself")?;
     if let Package::Setup(dir) = package
         && std::fs::OpenOptions::new().append(true).open(dir.join("dropcord.exe")).is_err()
@@ -139,12 +201,19 @@ async fn run(app: &AppHandle, core: &'static App, version: &str) -> Result<(), S
     let progress = |percent| core.set_step(Step::Downloading { percent });
     let downloaded = download_update(version, &file, &dir, progress).await;
     let path = downloaded.map_err(|err| err.to_string())?.path;
+    if by == By::Itself && !is_free(app, core).await {
+        return Err("somebody started to use the model".into());
+    }
 
     match package {
         Package::Setup(_) => {
             finish(core, version).await?;
             // Instalátor tento program sám ukončí a po výměně spustí nový.
-            let status = wait(Command::new(&path).args(["/S", "/UPDATE"])).await?;
+            let args: &[&str] = match by {
+                By::User => &["/S", "/UPDATE"],
+                By::Itself => &["/S", "/UPDATE", "/HIDDEN"],
+            };
+            let status = wait(Command::new(&path).args(args)).await?;
             Err(format!("the installer ended with {status}"))
         }
         Package::MacApp(current) => {
@@ -152,7 +221,14 @@ async fn run(app: &AppHandle, core: &'static App, version: &str) -> Result<(), S
             let new = unpack(&path, &dir, current).await?;
             finish(core, version).await?;
             swap(current, &new)?;
-            restart(app, &["/usr/bin/open".as_ref(), current.as_os_str()])
+            let open = OsStr::new("/usr/bin/open");
+            match by {
+                By::User => restart(app, &[open, current.as_os_str()]),
+                By::Itself => {
+                    let [args, hidden] = ["--args", HIDDEN].map(OsStr::new);
+                    restart(app, &[open, "-g".as_ref(), current.as_os_str(), args, hidden])
+                }
+            }
         }
         Package::Linux(_, install) => {
             core.set_step(Step::Installing);
@@ -173,7 +249,7 @@ async fn finish(core: &'static App, version: &str) -> Result<(), String> {
     core.set_step(Step::Finishing);
     core.finish(FINISH).await;
     core.set_step(Step::Installing);
-    core.updates.set_installing(Some(version)).map_err(|err| err.to_string())
+    core.updates.set_installing(version).map_err(|err| err.to_string())
 }
 
 /// Spustí příkaz a počká na konec, aniž by zdržel zbytek aplikace.
@@ -221,8 +297,8 @@ fn swap(current: &Path, new: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Ukončí tento program a po jeho konci spustí nový, s oknem.
-fn restart(app: &AppHandle, command: &[&std::ffi::OsStr]) -> Result<(), String> {
+/// Ukončí tento program a po jeho konci spustí nový.
+fn restart(app: &AppHandle, command: &[&OsStr]) -> Result<(), String> {
     // Nový program by se starým splynul, dokud starý běží. Déle než 20 sekund se nečeká.
     let script = r#"pid=$1; shift; i=0
 while [ $i -lt 100 ] && kill -0 "$pid" 2>/dev/null; do i=$((i + 1)); sleep 0.2; done

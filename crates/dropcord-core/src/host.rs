@@ -203,6 +203,11 @@ impl Host {
         self.shared.gateway.limiter.set_closing(false);
     }
 
+    /// Jak dlouho už žádné zařízení model nepoužívá.
+    pub fn quiet(&self) -> Duration {
+        self.shared.gateway.limiter.activity.quiet()
+    }
+
     pub async fn shutdown(self) {
         let closing: JoinSet<()> = self
             .endpoints

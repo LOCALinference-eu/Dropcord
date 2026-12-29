@@ -5,7 +5,11 @@ use std::{
     time::Duration,
 };
 
-use hyper::{Request, body::Incoming};
+use http_body_util::BodyExt;
+use hyper::{
+    Request,
+    body::{Body, Bytes, Incoming},
+};
 use iroh::{
     Endpoint, EndpointAddr, EndpointId, SecretKey,
     endpoint::{Connection, ConnectionError},
@@ -22,7 +26,8 @@ use tokio::{
 use crate::{
     Allowance, ClientStore, Error, Network, Offer, Relay, RelayState, Result, Route, Slowed,
     Source,
-    forward::{accept, forward},
+    activity::Activity,
+    forward::{Guarded, accept, forward},
     gateway::{Answer, Refusal, refuse_browsers},
     host::replace,
     network::{ALPN, NOT_ALLOWED, follow_ping, follow_relay, follow_route},
@@ -112,6 +117,7 @@ impl Client {
             wake: Arc::new(Notify::new()),
             names,
             last: Arc::default(),
+            activity: Activity::default(),
         };
 
         let mut tasks = JoinSet::new();
@@ -164,6 +170,11 @@ impl Client {
     /// Zapojení do zálohy pod názvem, který uvidí uživatel.
     pub fn source(&self, name: impl Into<String>) -> Source {
         Source { name: name.into(), status: self.status(), requests: self.requests.clone() }
+    }
+
+    /// Jak dlouho už aplikace na tomto počítači model nepoužívají, ani přes společnou adresu.
+    pub fn quiet(&self) -> Duration {
+        self.requests.activity.quiet()
     }
 
     pub async fn shutdown(self) {
@@ -393,6 +404,7 @@ pub(crate) struct Requests {
     names: Option<(ClientStore, EndpointId)>,
     /// Poslední neprázdný seznam modelů od poskytovatele.
     last: Arc<Mutex<Vec<Value>>>,
+    activity: Activity,
 }
 
 impl Requests {
@@ -402,8 +414,24 @@ impl Requests {
         if is_list(&request) {
             return self.list(request).await;
         }
-        let connection = self.connection().await.ok_or_else(Refusal::unreachable)?;
-        forward(&connection, request).await
+        let connection = self.clone().connection().await.ok_or_else(Refusal::unreachable)?;
+        self.send(&connection, request).await
+    }
+
+    /// Pošle požadavek hostiteli. Model se do konce odpovědi počítá za používaný.
+    pub(crate) async fn send<B>(
+        &self,
+        live: &Arc<Live>,
+        request: Request<B>,
+    ) -> Result<Answer, Refusal>
+    where
+        B: Body<Data = Bytes, Error: Into<Box<dyn std::error::Error + Send + Sync>>>
+            + Send
+            + 'static,
+    {
+        let busy = (!is_list(&request)).then(|| self.activity.begin());
+        let answer = forward(live, request).await?;
+        Ok(answer.map(|body| Guarded::new(body, busy).boxed_unsync()))
     }
 
     /// Seznam modelů. Není-li poskytovatel dostupný, vrátí poslední známý.

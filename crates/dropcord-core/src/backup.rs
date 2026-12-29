@@ -32,7 +32,7 @@ use tokio::{
 use crate::{
     ClientStatus, Error, HostLink, Models, Offer, RelayState, Result, SWITCHING, ServedModel,
     client::{REQUEST_WAIT, Requests},
-    forward::{Guarded, accept, forward},
+    forward::{Guarded, accept},
     gateway::{Answer, Refusal, full, read_body, refuse_browsers},
     host::replace,
     models::{UNKNOWN_CONTEXT, limit_context},
@@ -230,7 +230,7 @@ impl Refused {
 async fn ask(source: &Source, request: Request<Full<Bytes>>) -> Result<Answer, Refused> {
     let connection = source.requests.clone().connection().await.ok_or_else(Refused::lost)?;
     let answer = tokio::select! {
-        answer = forward(&connection, request) => answer.map_err(|_| Refused::lost())?,
+        answer = source.requests.send(&connection, request) => answer.map_err(|_| Refused::lost())?,
         // Spojení se vzdá až po delší době, poslat požadavek jinam jde bez rizika hned.
         () = silence(&connection.conn) => return Err(Refused::lost()),
     };

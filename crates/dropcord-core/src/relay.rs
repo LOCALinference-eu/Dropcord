@@ -46,6 +46,8 @@ impl OfferedRelay {
 /// Doporučené služby pro vlastní relay a jejich promo kódy. Jsou na webu, aby byl nový kód
 /// vidět i bez nové verze programu.
 pub const RELAY_HOSTING: &str = "https://dropcord.localinference.eu/relay-hosting/";
+/// Podmínky serverů z nabídky.
+pub const RELAY_TERMS: &str = "https://dropcord.localinference.eu/relay-terms/";
 /// Návod, jak si relay postavit na vlastním serveru.
 pub const OWN_RELAY: &str = "https://dropcord.localinference.eu/self-hosted-relay/";
 

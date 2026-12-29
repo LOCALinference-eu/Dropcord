@@ -48,6 +48,11 @@ Start-Sleep 3
 $before = (Get-App).Id
 Assert-True "instalátor spuštěný aktualizací" ((Start-Process $setup "/S /UPDATE" -Wait:$false -PassThru) -ne $null)
 Wait-For "po aktualizaci se aplikace otevřela znovu" { $now = Get-App; $now -and $now.Id -ne $before -and $now.MainWindowTitle -eq "Dropcord" }
+$before = (Get-App).Id
+Assert-True "instalátor spuštěný aktualizací v klidu" ((Start-Process $setup "/S /UPDATE /HIDDEN" -Wait:$false -PassThru) -ne $null)
+Wait-For "po aktualizaci v klidu aplikace běží znovu" { $now = Get-App; $now -and $now.Id -ne $before }
+Start-Sleep 5
+Assert-True "a je bez okna" ((Get-App).MainWindowTitle -ne "Dropcord")
 Start-Process "$folder\dropcord-desktop.exe" --quit -Wait
 Wait-For "ukončení po aktualizaci" { -not (Get-App) }
 

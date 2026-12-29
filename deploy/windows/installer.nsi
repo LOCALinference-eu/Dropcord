@@ -38,6 +38,8 @@ VIAddVersionKey LegalCopyright "MIT License"
 
 ; Aktualizaci spouští sama aplikace: `/S /UPDATE`. Po ní se má zase otevřít, i když se nepovedla.
 Var IsUpdate
+; Když aktualizaci spustila aplikace sama, přidá `/HIDDEN` a otevře se zase bez okna.
+Var Arguments
 
 ; Počká, až půjde soubor přepsat. Windows ho po ukončení programu ještě chvíli drží.
 !macro WaitFor FILE HINT
@@ -56,7 +58,7 @@ Var IsUpdate
     ${If} $0 > 60
       MessageBox MB_OK|MB_ICONEXCLAMATION "${HINT}" /SD IDOK
       ${If} $IsUpdate == 1
-        Exec '"$INSTDIR\dropcord-desktop.exe"'
+        Exec '"$INSTDIR\dropcord-desktop.exe" $Arguments'
       ${EndIf}
       SetErrorLevel 2
       Abort "${HINT}"
@@ -80,6 +82,11 @@ Function .onInit
   ${GetOptions} $0 "/UPDATE" $1
   ${IfNot} ${Errors}
     StrCpy $IsUpdate 1
+  ${EndIf}
+  ClearErrors
+  ${GetOptions} $0 "/HIDDEN" $1
+  ${IfNot} ${Errors}
+    StrCpy $Arguments "--hidden"
   ${EndIf}
   ${IfNot} ${AtLeastWin10}
     MessageBox MB_OK|MB_ICONSTOP "Dropcord needs Windows 10 or newer." /SD IDOK
@@ -123,7 +130,7 @@ Section
     ExecShell open "https://developer.microsoft.com/microsoft-edge/webview2/"
   ${EndIf}
   ${If} $IsUpdate == 1
-    Exec '"$INSTDIR\dropcord-desktop.exe"'
+    Exec '"$INSTDIR\dropcord-desktop.exe" $Arguments'
   ${EndIf}
 SectionEnd
 

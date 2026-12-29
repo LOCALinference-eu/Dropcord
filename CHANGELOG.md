@@ -1,5 +1,11 @@
 # What is new in Dropcord
 
+## 0.2.9 (2026-12-29)
+
+- **Dropcord can update itself.** On Windows and macOS it asks once whether you want that. It then installs a new version when nobody has used the model for 10 minutes and the window is closed, and the connection comes back by itself after a few seconds. A new version waits two days after its release, a security fix does not. Change it any time in Settings.
+- **You learn about a new version without opening the window.** If the version waits for you, the system shows a notification. On Linux it always does, because the system asks for a password.
+- **The free relay servers have written terms.** The link is where you choose a server. It also leads to what the servers see and for how long.
+
 ## 0.2.8 (2026-12-29)
 
 - **Please update both computers.** The free relay servers will soon need version 0.2.8 or newer. Update the one that shares and the one that connects. Your links stay valid and nobody has to be invited again. Your own relay is not affected.

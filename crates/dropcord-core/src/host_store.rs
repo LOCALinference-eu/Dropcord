@@ -568,6 +568,11 @@ impl StoredHost {
         self.host.reopen();
     }
 
+    /// Viz [`Host::quiet`].
+    pub fn quiet(&self) -> Duration {
+        self.host.quiet()
+    }
+
     pub async fn shutdown(self) -> Result<()> {
         self.keeper.abort();
         let shared = self.host.shared.clone();

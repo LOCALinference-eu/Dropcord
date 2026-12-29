@@ -45,7 +45,7 @@ Dropcord reads `https://dropcord.localinference.eu/version.json`, a small file w
 | `dropcord connect` and `dropcord sandbox` | never |
 
 - The request contains nothing about you, your version or your models. The website sees your IP address, like with any visit.
-- Nothing is downloaded or installed until you click [Update now](files.md#updating). If there is no answer, Dropcord says nothing and works as before.
+- Nothing is downloaded or installed until you click [Update now](files.md#updating) or allow automatic updates. If there is no answer, Dropcord says nothing and works as before.
 - To turn it off, clear **Check for new versions** in Settings, or run `dropcord updates --check false`. Both change the same setting. A running `dropcord serve` stops asking too. The button **Check for updates** works even then, because you ask yourself.
 - In a company network, allow `dropcord.localinference.eu` with port 443, or turn the check off. The proxy settings above apply here too.
 

@@ -752,6 +752,13 @@ const newsDialog = async () => {
   if (releases) openDialog(h("div", {}, h("h2", {}, "What is new"), changes(releases), h("div", { class: "row end" }, button("Close", closeDialog))));
 };
 
+/// Zeptá se jednou, než se poprvé něco nainstaluje samo.
+const automaticNotice = () => h("ul", { class: "list" }, h("li", {}, dot("good"), h("div", { class: "grow notice" },
+  named("h3", "Should Dropcord update itself?", "automatic"),
+  h("p", { class: "muted" }, "It waits until nobody has used the model for 10 minutes and this window is closed. Nobody has to be invited again. You can change it in Settings."),
+  h("div", { class: "row" }, button("Update automatically", () => call("set_automatic", { automatic: true }), "main"),
+    button("Ask me every time", () => call("set_automatic", { automatic: false }))))));
+
 /// Relay některou stranu zpomaluje. Říká to jádro, tady je k tomu cesta ven.
 const slowedNotice = () => h("ul", { class: "list" }, h("li", {}, dot("wait"), h("div", { class: "grow notice" },
   named("h3", "The relay server is slow", "slowed"),
@@ -786,9 +793,12 @@ const joinChoice = () => choice("Use a shared model", "Someone shares their mode
 function homePage() {
   const { host, host_error, clients, clients_error } = state;
   const errors = [host_error, clients_error].filter(Boolean).map((error) => h("p", { class: "bad" }, sentence(error)));
+  const news = (state.news.releases.length > 0 || state.news.failed) && newsNotice(state.news);
+  const undecided = state.can_automate && state.check_updates && state.automatic === null;
   return [
     state.update && updateNotice(state.update),
-    (state.news.releases.length > 0 || state.news.failed) && newsNotice(state.news),
+    news,
+    undecided && !news && (host || clients.length > 0) && automaticNotice(),
     ...errors,
     state.slowed.length > 0 && slowedNotice(),
     host?.moving.length > 0 && movingNotice(host.moving),
@@ -823,7 +833,8 @@ function relayFields(host) {
       button("Where to rent a server", () => call("open_partner", { id: null }), "plain"), " ",
       button("How to set it up", () => call("open_own_relay"), "plain"));
     partner.replaceChildren(...(relay.buy_url ? [button(`Get your own server from ${relay.provider}`, () => call("open_partner", { id }), "plain"), " Partner link, it supports Dropcord. "] : []),
-      button("Get your own relay server", () => call("open_partner", { id: null }), "plain"));
+      button("Get your own relay server", () => call("open_partner", { id: null }), "plain"), " ",
+      button("Terms of the free servers", () => call("open_terms"), "plain"));
   };
   showPartner(chosen);
   let touched = false;
@@ -1081,6 +1092,10 @@ function engineFields(host) {
 function settingsPage() {
   const { host } = state;
   const engine = host && engineFields(host);
+  const automatic = state.can_automate && h("div", {}, check("automatic", "Install new versions automatically", state.automatic === true,
+    "When nobody has used the model for 10 minutes and this window is closed. A new version waits two days after its release, a security fix does not.",
+    (event) => call("set_automatic", { automatic: event.target.checked })));
+  if (automatic) automatic.querySelector("input").disabled = !state.check_updates;
   return [
     h("section", {}, h("h2", {}, "General"),
       check("autostart", "Start when I sign in", autostart, "Runs in the background, without this window.",
@@ -1092,9 +1107,13 @@ function settingsPage() {
         ? "Your engine does not report what it is doing, so this has no effect with it."
         : "Requests from others wait while you use the model on this computer.",
         (event) => call("owner_first", { enabled: event.target.checked })),
-      check("updates", "Check for new versions", state.check_updates, "Asks our website once a day and when you open this window. Nothing installs until you say so.",
-        (event) => call("check_updates", { enabled: event.target.checked })),
-      check("notices", "Show notifications", state.notices, "When a device connects or reaches its limit, when sharing pauses on battery and when a relay server is slow.",
+      check("updates", "Check for new versions", state.check_updates, "Asks our website once a day and when you open this window.",
+        (event) => {
+          if (automatic) automatic.querySelector("input").disabled = !event.target.checked;
+          return call("check_updates", { enabled: event.target.checked });
+        }),
+      automatic,
+      check("notices", "Show notifications", state.notices, "When a device connects or reaches its limit, when sharing pauses on battery, when a relay server is slow and when a new version waits for you.",
         (event) => call("set_notices", { enabled: event.target.checked }))),
     host && onSubmit(h("form", {},
       h("section", {}, h("h2", {}, "This computer"), h("div", { class: "two" },

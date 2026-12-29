@@ -14,8 +14,12 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::watch;
 
 use crate::{
-    History, HostStatus, Result, Route, Slowed, disclosure::shown_name, gateway::Refusal,
-    host::replace, schedule::read_end,
+    History, HostStatus, Result, Route, Slowed,
+    activity::{Activity, Busy},
+    disclosure::shown_name,
+    gateway::Refusal,
+    host::replace,
+    schedule::read_end,
 };
 
 const MINUTE: Duration = Duration::from_secs(60);
@@ -158,6 +162,7 @@ pub(crate) struct Limiter {
     /// Zůstává i po odebrání zařízení, aby se limit nedal vynulovat novým povolením.
     counters: Mutex<HashMap<EndpointId, Counter>>,
     history: Mutex<History>,
+    pub(crate) activity: Activity,
     /// Program se chystá skončit: co běží, doběhne, ale nic nového se nepřijme.
     closing: AtomicBool,
 }
@@ -169,8 +174,13 @@ impl Limiter {
             .into_iter()
             .map(|(device, usage)| (device, Counter { day: today(), usage, ..Counter::default() }));
         let counters = Mutex::new(restored.collect());
-        let limiter =
-            Self { status, counters, history: Mutex::new(history), closing: AtomicBool::default() };
+        let limiter = Self {
+            status,
+            counters,
+            history: Mutex::new(history),
+            activity: Activity::default(),
+            closing: AtomicBool::default(),
+        };
         for (device, counter) in limiter.counters().iter() {
             limiter.publish(*device, counter);
         }
@@ -260,7 +270,7 @@ impl Limiter {
         }
         counter.active += 1;
         self.publish(device, counter);
-        Ok(Meter { limiter: self.clone(), device, spent: None })
+        Ok(Meter { limiter: self.clone(), device, spent: None, _busy: self.activity.begin() })
     }
 
     fn counters(&self) -> MutexGuard<'_, HashMap<EndpointId, Counter>> {
@@ -291,6 +301,7 @@ pub(crate) struct Meter {
     device: EndpointId,
     /// `None`, dokud engine nezačal pracovat.
     pub(crate) spent: Option<Spent>,
+    _busy: Busy,
 }
 
 /// Spotřeba podle enginu. Dokud ji neohlásí, platí odhad.

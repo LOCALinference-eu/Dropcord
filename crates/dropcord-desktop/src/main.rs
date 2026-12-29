@@ -73,10 +73,12 @@ fn main() {
             commands::open_help,
             commands::open_report,
             commands::open_partner,
+            commands::open_terms,
             commands::open_own_relay,
             commands::open_notes,
             commands::check_updates,
             commands::check_now,
+            commands::set_automatic,
             commands::set_notices,
             commands::install_update,
             commands::whats_new,
@@ -90,11 +92,13 @@ fn main() {
                 app.handle().exit(0);
                 return Ok(());
             }
+            core.begin(&app.state::<DataDir>().0);
             show_in_dock(app.handle(), false);
             tray::create(app.handle(), core)?;
             startup::follow_program(app.handle());
             tauri::async_runtime::spawn(core.keep_running());
             tauri::async_runtime::spawn(core.follow_updates());
+            tauri::async_runtime::spawn(update::keep_current(app.handle().clone(), core));
             tauri::async_runtime::spawn(publish(app.handle().clone(), core));
             if !std::env::args().any(|arg| arg == HIDDEN) {
                 open_window(app.handle());

@@ -168,7 +168,7 @@ Shows requests, input and output tokens by model and device or provider. `--days
 
 ### dropcord updates
 
-Asks our website and says whether there is a newer version than yours, or that the website did not answer. Nothing is downloaded or installed, [one-click updates](files.md#updating) are only in the window.
+Asks our website and says whether there is a newer version than yours, or that the website did not answer. Nothing is downloaded or installed, [one-click and automatic updates](files.md#updating) are only in the window.
 
 | Option | Meaning |
 |---|---|

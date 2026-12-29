@@ -6,7 +6,7 @@
 use std::{
     collections::BTreeMap,
     net::SocketAddr,
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::Mutex as StdMutex,
     time::{Duration, Instant},
 };
@@ -76,13 +76,25 @@ impl Running {
     }
 }
 
+impl Running {
+    /// Jak dlouho už nikdo model nepoužil. `None`, když nic neběží.
+    fn quiet(&self) -> Option<Duration> {
+        let host = self.host.iter().map(StoredHost::quiet);
+        host.chain(self.clients.values().map(Client::quiet)).min()
+    }
+
+    /// Některý relay už tuto verzi nepřijme, takže čekáním není co ztratit.
+    fn is_outdated(&self) -> bool {
+        let host = self.host.iter().map(|host| host.status().borrow().relay.clone());
+        let clients = self.clients.values().map(|client| client.status().borrow().relay.clone());
+        host.chain(clients).any(|relay| relay == RelayState::Outdated)
+    }
+}
+
 impl App {
     pub fn new(dir: PathBuf) -> Self {
         let (host, clients, updates) =
             (HostStore::new(&dir), ClientStore::new(&dir), Updates::new(&dir));
-        // Složka po dřívější aktualizaci. Instalátor ve Windows může ještě chvíli běžet.
-        let _ = std::fs::remove_dir_all(dir.join("update"));
-        let news = updates.start(!startup::is_first_use(&host, &clients)).unwrap_or_default();
         Self {
             host,
             clients,
@@ -92,10 +104,19 @@ impl App {
             updating: StdMutex::default(),
             // Po spuštění se ptá `follow_updates`.
             asked: StdMutex::new(Instant::now()),
-            news: StdMutex::new(news),
+            news: StdMutex::default(),
             running: Mutex::default(),
             changed: Notify::new(),
         }
+    }
+
+    /// Zjistí, co se změnilo od minula. Jen v programu, který poběží dál: druhé spuštění a
+    /// `--quit` skončí hned a rozdělanou aktualizaci by si vyložily jako nepovedenou.
+    pub fn begin(&self, dir: &Path) {
+        // Složka po dřívější aktualizaci. Instalátor ve Windows může ještě chvíli běžet.
+        let _ = std::fs::remove_dir_all(dir.join("update"));
+        let news = self.updates.start(!startup::is_first_use(&self.host, &self.clients));
+        *self.news.lock().expect("zámek nikdo neopustí v chybě") = news.unwrap_or_default();
     }
 
     /// Hlídá, jestli nevyšla nová verze. Samo neskončí.
@@ -137,6 +158,26 @@ impl App {
         self.update.lock().expect("zámek nikdo neopustí v chybě").clone()
     }
 
+    /// Verze, kterou si má aplikace nainstalovat sama, až bude vhodná chvíle.
+    pub async fn own_update(&self) -> Option<Update> {
+        let update = self.update()?;
+        let urgent = self.running.lock().await.is_outdated();
+        self.updates.installs_itself(&update, urgent).then_some(update)
+    }
+
+    pub fn set_automatic(&self, automatic: bool) -> Result<()> {
+        self.updates.set_automatic(automatic)?;
+        self.changed.notify_one();
+        Ok(())
+    }
+
+    /// Už `quiet` přes tento počítač nikdo model nepoužil a ani se nemění.
+    pub async fn is_unused(&self, quiet: Duration) -> bool {
+        let settings = self.host.load();
+        let switching = settings.is_ok_and(|s| s.is_some_and(|s| s.switching_to().is_some()));
+        !switching && self.running.lock().await.quiet().is_none_or(|time| time >= quiet)
+    }
+
     /// `false`, když aktualizace už běží.
     pub fn begin_update(&self) -> bool {
         let mut updating = self.updating.lock().expect("zámek nikdo neopustí v chybě");
@@ -154,6 +195,12 @@ impl App {
             *updating = Some(step);
             self.changed.notify_one();
         }
+    }
+
+    /// Aplikace si aktualizaci rozmyslela, uživatel o ní nemusí vědět.
+    pub fn end_update(&self) {
+        *self.updating.lock().expect("zámek nikdo neopustí v chybě") = None;
+        self.changed.notify_one();
     }
 
     /// Nechá doběhnout odpovědi pro ostatní a nové požadavky nepřijme.
@@ -427,6 +474,8 @@ impl App {
             version: env!("CARGO_PKG_VERSION"),
             check_updates: self.updates.enabled(),
             can_update: self.update().is_some() && update::is_possible(),
+            can_automate: update::is_silent(),
+            automatic: self.updates.automatic(),
             update: self.update(),
             updating: self.updating.lock().expect("zámek nikdo neopustí v chybě").clone(),
             news: self.news.lock().expect("zámek nikdo neopustí v chybě").clone(),
@@ -452,8 +501,8 @@ pub struct Event {
 impl Snapshot {
     /// Co se stalo od předchozího stavu.
     pub fn events(&self, before: &Self) -> Vec<Event> {
-        let (Some(host), Some(old)) = (&self.host, &before.host) else { return Vec::new() };
-        let mut events = Vec::new();
+        let mut events: Vec<Event> = self.new_version(before).into_iter().collect();
+        let (Some(host), Some(old)) = (&self.host, &before.host) else { return events };
         for device in &host.devices {
             let name = &device.name;
             let Some(old) = old.devices.iter().find(|old| old.name == *name) else {
@@ -480,6 +529,22 @@ impl Snapshot {
             events.push(Event { title: "Sharing is paused", text: text.to_owned(), about });
         }
         events
+    }
+}
+
+impl Snapshot {
+    /// Nová verze, kterou musí nainstalovat uživatel. Okno na ní mít otevřené nemusí celé měsíce.
+    fn new_version(&self, before: &Self) -> Option<Event> {
+        let update = self.update.as_ref().filter(|_| self.can_update && before.update.is_none())?;
+        if self.can_automate && self.check_updates && self.automatic == Some(true) {
+            return None;
+        }
+        let title = match update.safety {
+            true => "An update fixes a security problem",
+            false => "A new version of Dropcord is out",
+        };
+        let text = format!("Open Dropcord and click Update now to get {}.", update.version);
+        Some(Event { title, text, about: Some(format!("version {}", update.version)) })
     }
 }
 
@@ -525,6 +590,10 @@ pub struct Snapshot {
     update: Option<Update>,
     /// Zda ji jde nainstalovat jedním klepnutím.
     can_update: bool,
+    /// Zda to jde i bez uživatele.
+    can_automate: bool,
+    /// `None`, dokud se uživatel nerozhodl.
+    automatic: Option<bool>,
     updating: Option<Step>,
     news: News,
     /// Zda se smí ukazovat oznámení systému.
@@ -900,5 +969,20 @@ mod tests {
         assert!(titles(&manual, &over).is_empty() && titles(&battery, &manual).is_empty());
         // Po spuštění se nehlásí, co už bylo nastavené.
         assert!(titles(&over, &core.snapshot().await).is_empty());
+
+        let update = Update {
+            version: "999.0.0".to_owned(),
+            notes: String::new(),
+            safety: false,
+            date: None,
+        };
+        let found = Snapshot { update: Some(update), can_update: true, ..over.clone() };
+        assert_eq!(titles(&found, &over), ["A new version of Dropcord is out"]);
+        assert!(titles(&found, &found).is_empty());
+        // Co si aplikace nainstaluje sama, o tom se nepíše.
+        let own = Snapshot { can_automate: true, automatic: Some(true), ..found.clone() };
+        assert!(titles(&own, &over).is_empty());
+        let by_hand = Snapshot { can_update: false, ..found };
+        assert!(titles(&by_hand, &over).is_empty());
     }
 }

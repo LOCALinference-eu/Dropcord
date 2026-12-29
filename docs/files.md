@@ -128,6 +128,14 @@ When there is [a new version](network.md#new-versions), the window shows it at t
 
 If you use a model from someone else, your apps lose the connection for the moment when Dropcord restarts. If anything fails, the previous version stays and the window says what happened.
 
+**Automatically**, from version 0.2.9 on, on Windows and macOS. Dropcord asks once and you can change it in Settings under **Install new versions automatically**. It takes the same steps when all of this is true:
+
+- nobody has used a model through this computer for 10 minutes, neither you nor the people you share with. An app that only loads the list of models does not count,
+- the window is closed. Dropcord opens again without it,
+- the version was released at least two days ago, so we can take back one with a mistake. A security fix does not wait, and neither does a version that your relay server requires.
+
+If the download fails, Dropcord tries again after a day. If the installation fails, it does not try the same version again by itself. On Linux the system asks for a password, so you get a notification instead and click **Update now**.
+
 **By hand**, run the new installer over the old version. You need this for the update from 0.1.0, for the ZIP version for Windows and for the command on a server. The button is also missing if you use another data folder or if `pkexec` is missing on Linux.
 
 After an update the window shows **what is new**, including the versions you skipped. All of it is in Settings under **What is new**, or in `dropcord updates --notes`.

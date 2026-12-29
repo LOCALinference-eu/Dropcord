@@ -4,15 +4,16 @@ use std::{collections::BTreeMap, net::SocketAddr, time::Duration};
 
 use dropcord_core::{
     Agent, AgentSettings, Device, Engine, EngineModel, Error, HostSettings, Invite, Models,
-    NetworkOptions, OWN_RELAY, Policy, RELAY_HOSTING, Relay, RelayLoad, Release, SWITCHING,
-    Schedule, changelog, measured_relays, offered_relays, report_address,
+    NetworkOptions, OWN_RELAY, Policy, RELAY_HOSTING, RELAY_TERMS, Relay, RelayLoad, Release,
+    SWITCHING, Schedule, changelog, measured_relays, offered_relays, report_address,
 };
 use serde::{Deserialize, Serialize};
 use tauri::State;
 
 use crate::{
     app::{App, Snapshot, UsageView},
-    startup, update,
+    startup,
+    update::{self, By},
 };
 
 type Answer<T = ()> = Result<T, String>;
@@ -461,6 +462,12 @@ pub async fn check_updates(core: State<'_, &'static App>, enabled: bool) -> Answ
     core.check_updates(enabled).await.map_err(text)
 }
 
+/// Zda se smí aplikace aktualizovat sama.
+#[tauri::command]
+pub async fn set_automatic(core: State<'_, &'static App>, automatic: bool) -> Answer {
+    core.set_automatic(automatic).map_err(text)
+}
+
 /// Vrátí číslo novější verze, nebo `None`, když je tato nejnovější.
 #[tauri::command]
 pub async fn check_now(core: State<'_, &'static App>) -> Answer<Option<String>> {
@@ -477,7 +484,7 @@ pub async fn set_notices(core: State<'_, &'static App>, enabled: bool) -> Answer
 /// Stáhne a nainstaluje novou verzi. Průběh i neúspěch ukazuje stav.
 #[tauri::command]
 pub fn install_update(app: tauri::AppHandle, core: State<'_, &'static App>) {
-    tauri::async_runtime::spawn(update::install(app, *core));
+    tauri::async_runtime::spawn(update::install(app, *core, By::User));
 }
 
 /// Novinky všech verzí až po tuto.
@@ -512,6 +519,12 @@ pub fn open_partner(id: Option<String>) -> Answer {
         }
     };
     tauri_plugin_opener::open_url(address, None::<&str>).map_err(text)
+}
+
+/// Podmínky serverů z nabídky, vede z nich i odkaz na ochranu údajů.
+#[tauri::command]
+pub fn open_terms() -> Answer {
+    tauri_plugin_opener::open_url(RELAY_TERMS, None::<&str>).map_err(text)
 }
 
 #[tauri::command]
