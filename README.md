@@ -6,6 +6,8 @@ Think of it as an extension cord for local AI. One computer runs the model, the 
 
 **[Download for Windows, macOS and Linux](https://dropcord.localinference.eu/download/)** · [Website](https://dropcord.localinference.eu) · [Help](https://dropcord.localinference.eu/help/) · [Documentation](docs/README.md) · [Report a problem](https://github.com/LOCALinference-eu/Dropcord/issues)
 
+[![Latest version](https://img.shields.io/github/v/release/LOCALinference-eu/Dropcord?label=latest%20version&color=175c54)](https://github.com/LOCALinference-eu/Dropcord/releases/latest)
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/share-dark.webp">
   <img src="images/share-light.webp" width="470" alt="Dropcord window sharing a local LLM with two invited devices">
@@ -46,10 +48,11 @@ Think of it as an extension cord for local AI. One computer runs the model, the 
 - **Request queue**, so that several people can share one GPU fairly.
 - **Models from several people side by side**, each under its own name.
 - **Automatic switching** to another provider when one is not available. You choose who is in the order.
-- **Only the loaded model is shared.** Nobody can load, delete or change your models, or reach anything else on your network.
+- **Only the model you choose is shared.** If several engines run on the computer, you choose the engine too. Nobody can load, delete or change your models, or reach anything else on your network.
 - **Pause at any time**, share only at certain hours, and pause automatically on battery.
+- **Updates in one click.** On Windows and macOS, Dropcord can also update itself when nobody is using the model. The invited devices reconnect on their own.
 - **A window and a command line.** Commands can answer in `--json` for scripts and agents.
-- **No telemetry and no account.** The app only asks our website for the number of the newest version, and you can turn that off.
+- **No telemetry and no account.** The app only asks our website whether there is a new version, and you can turn that off.
 
 ## Quick start
 
@@ -73,7 +76,7 @@ dropcord setup --relay netcup
 dropcord serve
 ```
 
-`netcup` is a free relay in Germany, `vps-cz` one in Czechia and `centrixnodes` one in the USA. `dropcord relays` lists them from the closest one. While `serve` is running, create a link in another terminal:
+`netcup` is one of the free relay servers. `dropcord relays` lists all of them, the closest first. While `serve` is running, create a link in another terminal:
 
 ```
 dropcord pair "Anna" --valid-for 7d --tokens-per-day 5000000
@@ -152,7 +155,7 @@ The connection is built on [iroh](https://github.com/n0-computer/iroh) and the Q
 - **Removing a device** ends its access at once, even in the middle of an answer.
 - **Dropcord does not save** prompts or answers.
 
-Nobody independent has audited Dropcord yet. Read [what it protects and what it does not](https://dropcord.localinference.eu/security/). If you find a security problem, [report it privately](SECURITY.md).
+Nobody independent has audited Dropcord yet. Read [what it protects and what it does not](https://dropcord.localinference.eu/security/) and [what our servers and website learn about you](https://dropcord.localinference.eu/privacy/). If you find a security problem, [report it privately](SECURITY.md).
 
 ## Compared with Tailscale, ngrok, Cloudflare Tunnel and LM Link
 
@@ -168,7 +171,7 @@ Tailscale is the better choice if you also need files or remote desktop, a tunne
 
 ## Run your own relay
 
-The relays in the app are free, only for Dropcord and with fair use limits. We look after them ourselves. If you would rather depend on nobody, run your own on a [small VPS](https://dropcord.localinference.eu/relay-hosting/):
+The relays in the app are free, only for Dropcord and with fair use limits. We look after them ourselves, under these [short terms](https://dropcord.localinference.eu/relay-terms/). If you would rather depend on nobody, run your own on a [small VPS](https://dropcord.localinference.eu/relay-hosting/):
 
 - [Private relay with a token](https://dropcord.localinference.eu/self-hosted-relay/) for you or your company, with files in [relay](relay/README.md)
 - [Relay open to everyone](https://dropcord.localinference.eu/open-relay/), with limits against abuse, including the domain and HTTPS
@@ -209,7 +212,7 @@ Yes. The app is under the MIT license, and there is no price per token, because 
 
 ## Status
 
-The current version is 0.2.3, see [what is new](CHANGELOG.md). If something does not work, please [open an issue](https://github.com/LOCALinference-eu/Dropcord/issues).
+Dropcord is young and new versions come out often. See the [latest version](https://github.com/LOCALinference-eu/Dropcord/releases/latest) and [what is new](CHANGELOG.md). If something does not work, please [open an issue](https://github.com/LOCALinference-eu/Dropcord/issues).
 
 It runs on Windows 10 or newer, macOS 11 or newer, Ubuntu 22.04 or newer, Debian 12 or newer, Fedora and openSUSE, on Intel, AMD and ARM processors. The command without a window runs on any Linux.
 
