@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use tokio::time::{Instant, sleep};
 use tokio_stream::StreamExt;
 
-use crate::{Error, Relay, Result, served::ask_usage};
+use crate::{Error, Relay, Result, relay::is_offered, served::ask_usage};
 
 pub(crate) const ALPN: &[u8] = b"dropcord/tunnel/1";
 pub(crate) const PAIR_ALPN: &[u8] = b"dropcord/pair/1";
@@ -87,8 +87,10 @@ pub enum RelayState {
     #[default]
     Connecting,
     Connected,
-    /// Relay odmítl token.
+    /// Vlastní relay odmítl token.
     Denied,
+    /// Server z nabídky potřebuje novější verzi aplikace.
+    Outdated,
     Unreachable(String),
 }
 
@@ -199,8 +201,8 @@ pub(crate) async fn follow_relay(endpoint: Endpoint, report: impl Fn(RelayState)
 fn relay_state(statuses: &[RelayStatus]) -> RelayState {
     if statuses.iter().any(|s| s.is_connected()) {
         RelayState::Connected
-    } else if statuses.iter().any(|s| s.auth_denied_reason().is_some()) {
-        RelayState::Denied
+    } else if let Some(denied) = statuses.iter().find(|s| s.auth_denied_reason().is_some()) {
+        if is_offered(denied.url()) { RelayState::Outdated } else { RelayState::Denied }
     } else if let Some(err) = statuses.iter().find_map(|s| s.last_error()) {
         RelayState::Unreachable(format!("{err:#}"))
     } else {

@@ -687,6 +687,7 @@ impl LinkView {
             RelayState::Connected => ("connected", None),
             RelayState::Unreachable(reason) => ("unreachable", Some(reason.clone())),
             RelayState::Denied => ("denied", None),
+            RelayState::Outdated => ("outdated", None),
         };
         Self { state, reason }
     }

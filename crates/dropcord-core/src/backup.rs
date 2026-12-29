@@ -147,6 +147,9 @@ impl Source {
         if status.relay == RelayState::Denied {
             return problem("the relay rejected its link", false);
         }
+        if status.relay == RelayState::Outdated {
+            return problem("this Dropcord is too old for its relay server, update it", false);
+        }
         match status.host {
             HostLink::Connected(_) => {}
             HostLink::Connecting => return problem("connecting", true),
@@ -166,7 +169,9 @@ impl Source {
     fn is_connecting(&self) -> bool {
         let status = self.status.borrow();
         match status.host {
-            HostLink::Connecting => status.relay != RelayState::Denied,
+            HostLink::Connecting => {
+                !matches!(status.relay, RelayState::Denied | RelayState::Outdated)
+            }
             HostLink::Connected(_) => status.offer == Offer::Unknown,
             _ => false,
         }

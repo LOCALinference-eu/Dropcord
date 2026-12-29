@@ -45,6 +45,7 @@ Codes `context_length_exceeded` and `engine_error` stand for an error of the pro
 | the invite link is no longer valid, ask for a new one | It was already used, expired or was cancelled. If you did not use it, tell the person who sent it |
 | the provider is not reachable, sharing must be running on their computer | They have to turn sharing on. The link is not used up, try it again |
 | cannot reach the relay server … | Check the internet connection. A firewall has to allow [HTTPS to that address](network.md#what-has-to-be-allowed) |
+| this version of Dropcord is too old for the relay server … | [Update Dropcord](https://dropcord.localinference.eu/download/). The link stays valid |
 | the relay rejected the token | The private relay changed its token before this computer could [learn the new one](network.md#a-new-token-of-a-private-relay). Ask for a new link |
 
 ## When you share
@@ -59,7 +60,8 @@ Codes `context_length_exceeded` and `engine_error` stand for an error of the pro
 | no model is loaded | load a model in the engine |
 | the engine does not say which model is loaded | choose it in the window or with `dropcord setup --model <name>` |
 | the relay is not reachable | check the internet connection, Dropcord keeps trying |
-| the relay rejected the token | enter the current token of the private relay |
+| this version of Dropcord is too old for the relay server | [update Dropcord](https://dropcord.localinference.eu/download/), nobody has to be invited again |
+| the relay rejected the token | enter the current token of the private relay. If you use a free server and have version 0.2.7 or older, update Dropcord instead |
 | sharing is paused | click the play button, or `dropcord resume` |
 | the computer is on battery | plug it in, or allow sharing on battery |
 | sharing is allowed only … | wait, or change the [schedule](sharing.md#share-only-at-certain-times) in Settings or with `dropcord setup --share-hours` |

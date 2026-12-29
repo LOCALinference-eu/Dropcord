@@ -211,15 +211,18 @@ pub(crate) async fn redeem(invite: &Invite, key: SecretKey, network: &Network) -
         if relay == RelayState::Connected {
             reached.store(true, Ordering::Relaxed);
         }
-        if relay == RelayState::Denied
-            && let Some(denied) = denied.lock().ok().and_then(|mut denied| denied.take())
-        {
-            let _ = denied.send(());
+        let refused = match relay {
+            RelayState::Denied => Error::RelayDenied,
+            RelayState::Outdated => Error::Outdated(invite.relay.short_name()),
+            _ => return,
+        };
+        if let Some(denied) = denied.lock().ok().and_then(|mut denied| denied.take()) {
+            let _ = denied.send(refused);
         }
     });
     let result = tokio::select! {
         result = timeout(PAIR_TIMEOUT, exchange) => result.unwrap_or(Err(Error::HostUnreachable)),
-        Ok(()) = was_denied => Err(Error::RelayDenied),
+        Ok(refused) = was_denied => Err(refused),
         () = watch_relay => Err(Error::HostUnreachable),
     };
     endpoint.close().await;

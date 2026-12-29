@@ -1,5 +1,11 @@
 # What is new in Dropcord
 
+## 0.2.8 (2026-12-29)
+
+- **Please update both computers.** The free relay servers will soon need version 0.2.8 or newer. Update the one that shares and the one that connects. Your links stay valid and nobody has to be invited again. Your own relay is not affected.
+- **Dropcord says when it is too old.** If a relay server needs a newer version, the window and the command line tell you to update.
+- **Linux: a security fix in a library.** Another program on the same computer could stop Dropcord's notifications. It could not reach your data.
+
 ## 0.2.7 (2026-12-28)
 
 - **The closest relay server is offered first.** Dropcord measures how far each free server is and sorts the list by it. When you start sharing, the closest one is already chosen. If you share already, your server stays as it is. The command `dropcord relays` sorts them the same way and shows the milliseconds and the load.

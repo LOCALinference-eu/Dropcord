@@ -121,6 +121,8 @@ pub enum Error {
     OldOpenCode(String),
     #[error("the relay rejected the token")]
     RelayDenied,
+    #[error("this version of Dropcord is too old for the relay server {0}, update Dropcord")]
+    Outdated(String),
     #[error("the provider could not finish pairing")]
     PairingFailed,
     #[error("cannot download the update, {0}")]

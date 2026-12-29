@@ -323,6 +323,7 @@ function sharing(host) {
   }
   const relay = host.relay_state;
   if (relay.state === "denied") return ["bad", "The relay rejected your token", "Check it in Settings."];
+  if (relay.state === "outdated") return ["bad", "Update Dropcord to keep sharing", "This version is too old for the relay server. Click Check for updates in Settings. Nobody has to be invited again."];
   if (relay.state === "unreachable") return ["bad", "The relay is not reachable", "Still trying. Check your internet connection and the relay address in Settings."];
   if (relay.state === "connecting") return ["wait", "Connecting to the relay", null];
   return ["good", "Sharing is on", !state.slowed.length && brakes(host.relay_address) ? "The relay server is slow right now. Devices connected through it may wait longer." : null];
@@ -558,6 +559,7 @@ const connectDialog = (link, preview) => openDialog(h("div", {},
 function clientStatus(client) {
   if (client.error) return ["bad", sentence(client.error)];
   if (client.relay_state.state === "denied") return ["bad", "The relay rejected this link. Ask for a new one"];
+  if (client.relay_state.state === "outdated") return ["bad", "This Dropcord is too old for the relay server. Update it in Settings, the link stays valid"];
   switch (client.link) {
     case "denied": return ["bad", "They removed your access. Ask for a new invite link"];
     case "unreachable": return ["wait", "Their computer is off or not reachable. It connects by itself when it is back"];

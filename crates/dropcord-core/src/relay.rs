@@ -49,6 +49,14 @@ pub const RELAY_HOSTING: &str = "https://dropcord.localinference.eu/relay-hostin
 /// Návod, jak si relay postavit na vlastním serveru.
 pub const OWN_RELAY: &str = "https://dropcord.localinference.eu/self-hosted-relay/";
 
+/// Profil připojení k serverům z nabídky. V odkazu ani v uloženém spojení není.
+const RELAY_PROFILE: &str = "r1-eccdbf65945b587566126ee90142";
+
+/// Je na této adrese server z nabídky?
+pub(crate) fn is_offered(url: &RelayUrl) -> bool {
+    offered_relays().iter().any(|relay| relay.url == *url)
+}
+
 /// Servery z nabídky této verze aplikace.
 pub fn offered_relays() -> &'static [OfferedRelay] {
     static RELAYS: LazyLock<Vec<OfferedRelay>> = LazyLock::new(|| {
@@ -112,7 +120,7 @@ impl Relay {
         Ok(())
     }
 
-    /// Token pro přihlášení. Servery z nabídky ho nechtějí, zneužití brání limity na serveru.
+    /// Token vlastního serveru. Servery z nabídky mají [`RELAY_PROFILE`].
     pub fn token(&self) -> Option<&String> {
         self.token_in(offered_relays())
     }
@@ -180,7 +188,11 @@ impl Relay {
 
     pub(crate) fn config(&self) -> RelayConfig {
         let mut config = RelayConfig::from(self.url().clone());
-        config.auth_token = self.token().cloned();
+        config.auth_token = if is_offered(self.url()) {
+            Some(RELAY_PROFILE.to_owned())
+        } else {
+            self.token().cloned()
+        };
         config
     }
 
@@ -328,6 +340,23 @@ mod tests {
             let mut relay = Relay::find(&offer, server).unwrap();
             relay.token = Some("token".into());
             assert_eq!(relay.token_in(&offer).is_some(), sent, "{server}");
+        }
+    }
+
+    #[test]
+    fn offered_servers_have_their_profile() {
+        let ours = offered_relays()[0].url.clone();
+        let private: RelayUrl = "https://relay.example.org".parse().unwrap();
+        let token = || Some("token".to_owned());
+        for (url, id, sent) in [
+            (ours.clone(), None, RELAY_PROFILE),
+            (ours, Some("test".to_owned()), RELAY_PROFILE),
+            (private, None, "token"),
+        ] {
+            let relay = Relay::from_parts(url, token(), id, None).unwrap();
+            assert_eq!(relay.config().auth_token.as_deref(), Some(sent));
+            // Dál se nešíří, jinak by zůstal ve starých odkazech.
+            assert!(!String::from_utf8(relay.announce()).unwrap().contains(RELAY_PROFILE));
         }
     }
 

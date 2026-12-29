@@ -613,6 +613,7 @@ async fn show_status(store: &HostStore, client: &ClientStore, out: &mut Report) 
             Some(RelayState::Connected) => "connected",
             Some(RelayState::Unreachable(_)) => "not reachable",
             Some(RelayState::Denied) => "token rejected",
+            Some(RelayState::Outdated) => "needs a newer Dropcord",
         };
         out.line(format!("relay: {}, {state}", settings.relay));
         show_moving(settings, out);
@@ -628,6 +629,10 @@ async fn show_status(store: &HostStore, client: &ClientStore, out: &mut Report) 
             Some(RelayState::Denied) => problem(
                 "the relay rejected the token".to_owned(),
                 "set RELAY_TOKEN, run: dropcord setup, then restart: dropcord serve",
+            ),
+            Some(RelayState::Outdated) => problem(
+                "this version of Dropcord is too old for the relay server".to_owned(),
+                "update Dropcord, then restart: dropcord serve",
             ),
             Some(RelayState::Connecting) => problem(
                 "the relay is not connected yet".to_owned(),
@@ -1566,6 +1571,9 @@ fn relay_line(relay: &RelayState) -> Result<String> {
         RelayState::Connected => "relay: connected".to_owned(),
         RelayState::Unreachable(reason) => format!("relay: not reachable ({reason})"),
         RelayState::Denied => bail!("the relay rejected the token"),
+        RelayState::Outdated => {
+            bail!("this version of Dropcord is too old for the relay server, update Dropcord")
+        }
     })
 }
 

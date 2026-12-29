@@ -168,7 +168,7 @@ Tailscale is the better choice if you also need files or remote desktop, a tunne
 
 ## Run your own relay
 
-The relays in the app are free, with fair use limits. We look after them ourselves. If you would rather depend on nobody, run your own on a [small VPS](https://dropcord.localinference.eu/relay-hosting/):
+The relays in the app are free, only for Dropcord and with fair use limits. We look after them ourselves. If you would rather depend on nobody, run your own on a [small VPS](https://dropcord.localinference.eu/relay-hosting/):
 
 - [Private relay with a token](https://dropcord.localinference.eu/self-hosted-relay/) for you or your company, with files in [relay](relay/README.md)
 - [Relay open to everyone](https://dropcord.localinference.eu/open-relay/), with limits against abuse, including the domain and HTTPS
