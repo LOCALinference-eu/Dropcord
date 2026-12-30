@@ -1,0 +1,33 @@
+# Dropcord moved to https://github.com/Dropcord-net/Dropcord. Versions up to 0.2.9 look for
+# updates only here, so the release named in mirror.txt is copied, after it is verified.
+name: Mirror
+on:
+  push:
+    branches: [main]
+    paths: [mirror.txt]
+permissions:
+  contents: write
+jobs:
+  mirror:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SOURCE: Dropcord-net/Dropcord
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: |
+          set -eu
+          version=$(cat mirror.txt)
+          echo "$version" | grep -qxE '[0-9]+\.[0-9]+\.[0-9]+'
+          gh release download "v$version" --repo "$SOURCE" --dir files
+          cd files
+          sha256sum --strict -c SHA256SUMS
+          [ "$(ls | wc -l)" = 12 ]
+          for file in *; do
+            [ "$file" = SHA256SUMS ] || gh attestation verify "$file" --repo "$SOURCE" --signer-workflow "$SOURCE/.github/workflows/release.yml" --source-ref "refs/tags/v$version" --deny-self-hosted-runners
+          done
+          gh release create "v$version" --target "$GITHUB_SHA" --title "Dropcord $version" \
+            --notes "Dropcord has moved to https://github.com/$SOURCE. The files here are the same as in [its release](https://github.com/$SOURCE/releases/tag/v$version)." *

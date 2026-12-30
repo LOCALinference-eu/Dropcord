@@ -7,7 +7,7 @@ body:
       value: |
         Everyone can read this. **Do not paste invite links, relay tokens or your prompts.** An unused invite link works like a password.
 
-        Did you find a security problem? Please [report it privately](https://github.com/LOCALinference-eu/Dropcord/blob/main/SECURITY.md).
+        Did you find a security problem? Please [report it privately](https://github.com/Dropcord-net/Dropcord/blob/main/SECURITY.md).
   - type: textarea
     id: problem
     attributes:

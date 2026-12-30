@@ -1,12 +1,15 @@
+> [!IMPORTANT]
+> **Dropcord has moved to [github.com/Dropcord-net/Dropcord](https://github.com/Dropcord-net/Dropcord) and [www.dropcord.net](https://www.dropcord.net/).** New versions, source code and issues are only there. This repository stays so that older versions of the app can update.
+
 # Dropcord: share your local LLM, free and encrypted
 
 Dropcord is a free, open source app that lets friends, colleagues or your own laptop use the AI model running on your computer. The connection is end-to-end encrypted, and you need no account, no port forwarding and no VPN.
 
 Think of it as an extension cord for local AI. One computer runs the model, the others get an OpenAI-compatible address on `127.0.0.1` and use it as if the model were theirs.
 
-**[Download for Windows, macOS and Linux](https://dropcord.localinference.eu/download/)** · [Website](https://dropcord.localinference.eu) · [Help](https://dropcord.localinference.eu/help/) · [Documentation](docs/README.md) · [Report a problem](https://github.com/LOCALinference-eu/Dropcord/issues)
+**[Download for Windows, macOS and Linux](https://www.dropcord.net/download/)** · [Website](https://www.dropcord.net) · [Help](https://www.dropcord.net/help/) · [Documentation](docs/README.md) · [Report a problem](https://github.com/Dropcord-net/Dropcord/issues)
 
-[![Latest version](https://img.shields.io/github/v/release/LOCALinference-eu/Dropcord?label=latest%20version&color=175c54)](https://github.com/LOCALinference-eu/Dropcord/releases/latest)
+[![Latest version](https://img.shields.io/github/v/release/Dropcord-net/Dropcord?label=latest%20version&color=175c54)](https://github.com/Dropcord-net/Dropcord/releases/latest)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/share-dark.webp">
@@ -30,13 +33,13 @@ Think of it as an extension cord for local AI. One computer runs the model, the 
 
 ## What it is for
 
-- **[Remote access to your home LLM](https://dropcord.localinference.eu/remote-access/).** The model runs on the desktop with the GPU, you work on a laptop anywhere.
-- **[Sharing with friends](https://dropcord.localinference.eu/share-with-friends/).** Send one link to somebody without a graphics card and set how much they can use.
-- **[A private LLM for a team or company](https://dropcord.localinference.eu/team/).** One GPU server or mini PC in the office serves colleagues, also from home, with limits and token counts for each device.
-- **[Coding agents](https://dropcord.localinference.eu/coding-agents/).** Code on the laptop, compute on the desktop.
-- **[Sandboxes, containers and CI jobs](https://dropcord.localinference.eu/sandbox/).** An agent in Docker or in the cloud uses your own model with one command and no open port.
-- **[GPU servers without a screen](https://dropcord.localinference.eu/gpu-server/).** Everything works from the command line, so an AI agent can set it up for you.
-- **[AI that does not depend on a cloud provider](https://dropcord.localinference.eu/ai-sovereignty/).** Self-hosted models keep answering when a big service fails or changes its rules.
+- **[Remote access to your home LLM](https://www.dropcord.net/remote-access/).** The model runs on the desktop with the GPU, you work on a laptop anywhere.
+- **[Sharing with friends](https://www.dropcord.net/share-with-friends/).** Send one link to somebody without a graphics card and set how much they can use.
+- **[A private LLM for a team or company](https://www.dropcord.net/team/).** One GPU server or mini PC in the office serves colleagues, also from home, with limits and token counts for each device.
+- **[Coding agents](https://www.dropcord.net/coding-agents/).** Code on the laptop, compute on the desktop.
+- **[Sandboxes, containers and CI jobs](https://www.dropcord.net/sandbox/).** An agent in Docker or in the cloud uses your own model with one command and no open port.
+- **[GPU servers without a screen](https://www.dropcord.net/gpu-server/).** Everything works from the command line, so an AI agent can set it up for you.
+- **[AI that does not depend on a cloud provider](https://www.dropcord.net/ai-sovereignty/).** Self-hosted models keep answering when a big service fails or changes its rules.
 
 ## Features
 
@@ -58,7 +61,7 @@ Think of it as an extension cord for local AI. One computer runs the model, the 
 
 ### With the window
 
-1. Install [Dropcord](https://dropcord.localinference.eu/download/) on both computers.
+1. Install [Dropcord](https://www.dropcord.net/download/) on both computers.
 2. On the computer with the model, choose **Share a model from this computer**, then **Invite device**, and copy the link.
 3. On the other computer, choose **Use a shared model** and paste the link.
 
@@ -96,15 +99,15 @@ Dropcord connects these agents to the shared model by adding one separate file. 
 
 | Agent | Connect it | Use the model |
 |---|---|---|
-| [OpenCode 2](https://dropcord.localinference.eu/opencode-local-llm/), [OpenChamber](https://openchamber.dev) | `dropcord configure opencode` | `/models`, then the model with the name of the provider, for example **flash-next (Tom)** |
-| [Codex](https://dropcord.localinference.eu/codex-claude-code-local-llm/) | `dropcord configure codex` | `codex --profile dropcord` |
-| [Claude Code](https://dropcord.localinference.eu/codex-claude-code-local-llm/) | `dropcord configure claude` | `claude --settings "<path to the file>"` |
+| [OpenCode 2](https://www.dropcord.net/opencode-local-llm/), [OpenChamber](https://openchamber.dev) | `dropcord configure opencode` | `/models`, then the model with the name of the provider, for example **flash-next (Tom)** |
+| [Codex](https://www.dropcord.net/codex-claude-code-local-llm/) | `dropcord configure codex` | `codex --profile dropcord` |
+| [Claude Code](https://www.dropcord.net/codex-claude-code-local-llm/) | `dropcord configure claude` | `claude --settings "<path to the file>"` |
 
 In the window it is one click on **Connect**. OpenChamber is built on OpenCode, so connect OpenCode and choose the model there. The engine has to support the Responses interface for Codex and the Messages interface for Claude Code. Anthropic does not support Claude Code with other models, so an update may break it. More in [Apps and agents](docs/apps.md).
 
 ## Any app with an OpenAI-compatible API
 
-Editors, chat apps, [ONLYOFFICE](https://dropcord.localinference.eu/onlyoffice-local-ai/), [n8n](https://dropcord.localinference.eu/n8n-local-llm/) and scripts that accept a custom OpenAI-compatible provider need these values:
+Editors, chat apps, [ONLYOFFICE](https://www.dropcord.net/onlyoffice-local-ai/), [n8n](https://www.dropcord.net/n8n-local-llm/) and scripts that accept a custom OpenAI-compatible provider need these values:
 
 | Setting | Value |
 |---|---|
@@ -126,13 +129,13 @@ Dropcord does not run models itself. It finds the inference engine you already u
 
 | Engine | Typical hardware | State |
 |---|---|---|
-| [Basalt](https://dropcord.localinference.eu/basalt-remote-access/) | NVIDIA | tested |
+| [Basalt](https://www.dropcord.net/basalt-remote-access/) | NVIDIA | tested |
 | [Gufo](https://github.com/gufo-org/gufo) | AMD Ryzen AI, such as Strix Halo | detected, not tested yet |
 | oMLX | Mac with Apple silicon | detected, not tested yet |
 | llama.cpp, vLLM, LM Studio, Ollama | various | detected, not tested yet |
 | another server with an OpenAI-compatible API | | enter its address, not tested yet |
 
-If you try one that is not tested yet, please [tell us how it went](https://github.com/LOCALinference-eu/Dropcord/issues).
+If you try one that is not tested yet, please [tell us how it went](https://github.com/Dropcord-net/Dropcord/issues).
 
 ## How it works
 
@@ -155,7 +158,7 @@ The connection is built on [iroh](https://github.com/n0-computer/iroh) and the Q
 - **Removing a device** ends its access at once, even in the middle of an answer.
 - **Dropcord does not save** prompts or answers.
 
-Nobody independent has audited Dropcord yet. Read [what it protects and what it does not](https://dropcord.localinference.eu/security/) and [what our servers and website learn about you](https://dropcord.localinference.eu/privacy/). If you find a security problem, [report it privately](SECURITY.md).
+Nobody independent has audited Dropcord yet. Read [what it protects and what it does not](https://www.dropcord.net/security/) and [what our servers and website learn about you](https://www.dropcord.net/privacy/). If you find a security problem, [report it privately](SECURITY.md).
 
 ## Compared with Tailscale, ngrok, Cloudflare Tunnel and LM Link
 
@@ -167,14 +170,14 @@ Nobody independent has audited Dropcord yet. Read [what it protects and what it 
 | LM Link | models in LM Studio, on devices you own | LM Studio on each device |
 | **Dropcord** | the model you have loaded, only for devices you invited | the app and your link |
 
-Tailscale is the better choice if you also need files or remote desktop, a tunnel if you are building a public service, and LM Link if you use LM Studio on all your own devices. The [full comparison](https://dropcord.localinference.eu/compare/) has sources.
+Tailscale is the better choice if you also need files or remote desktop, a tunnel if you are building a public service, and LM Link if you use LM Studio on all your own devices. The [full comparison](https://www.dropcord.net/compare/) has sources.
 
 ## Run your own relay
 
-The relays in the app are free, only for Dropcord and with fair use limits. We look after them ourselves, under these [short terms](https://dropcord.localinference.eu/relay-terms/). If you would rather depend on nobody, run your own on a [small VPS](https://dropcord.localinference.eu/relay-hosting/):
+The relays in the app are free, only for Dropcord and with fair use limits. We look after them ourselves, under these [short terms](https://www.dropcord.net/relay-terms/). If you would rather depend on nobody, run your own on a [small VPS](https://www.dropcord.net/relay-hosting/):
 
-- [Private relay with a token](https://dropcord.localinference.eu/self-hosted-relay/) for you or your company, with files in [relay](relay/README.md)
-- [Relay open to everyone](https://dropcord.localinference.eu/open-relay/), with limits against abuse, including the domain and HTTPS
+- [Private relay with a token](https://www.dropcord.net/self-hosted-relay/) for you or your company, with files in [relay](relay/README.md)
+- [Relay open to everyone](https://www.dropcord.net/open-relay/), with limits against abuse, including the domain and HTTPS
 
 ## Questions and answers
 
@@ -212,7 +215,7 @@ Yes. The app is under the MIT license, and there is no price per token, because 
 
 ## Status
 
-Dropcord is young and new versions come out often. See the [latest version](https://github.com/LOCALinference-eu/Dropcord/releases/latest) and [what is new](CHANGELOG.md). If something does not work, please [open an issue](https://github.com/LOCALinference-eu/Dropcord/issues).
+Dropcord is young and new versions come out often. See the [latest version](https://github.com/Dropcord-net/Dropcord/releases/latest) and [what is new](CHANGELOG.md). If something does not work, please [open an issue](https://github.com/Dropcord-net/Dropcord/issues).
 
 It runs on Windows 10 or newer, macOS 11 or newer, Ubuntu 22.04 or newer, Debian 12 or newer, Fedora and openSUSE, on Intel, AMD and ARM processors. The command without a window runs on any Linux.
 
